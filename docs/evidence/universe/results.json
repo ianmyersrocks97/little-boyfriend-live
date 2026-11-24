@@ -1,0 +1,141 @@
+{
+ "browser": "153.0.8010.12",
+ "viewport": "412x915",
+ "runs": [
+  {
+   "items": 10,
+   "maxSlot": 10,
+   "panels": 10,
+   "stars": 0,
+   "sectors": 1,
+   "imgsAtStart": 10,
+   "startAtBottom": true,
+   "flight": {
+    "scrollTopDelta": -841,
+    "moved": true
+   },
+   "frames": {
+    "count": 192,
+    "fps": 60,
+    "longestMs": 17
+   },
+   "maxImgsWithSrc": 10,
+   "imgsAfterSettle": 10,
+   "tap": {
+    "expected": 3,
+    "calls": [
+     [
+      "open",
+      3
+     ]
+    ]
+   },
+   "holdOpensNothing": true,
+   "oldestAtTop": true,
+   "homeAtBottom": true,
+   "backCalls": [
+    [
+     "back"
+    ]
+   ],
+   "requestsOutsideOrigin": [],
+   "abortedOffOrigin": 0,
+   "distinctOrigins": [
+    "https://lbf.universe"
+   ],
+   "consoleErrors": []
+  },
+  {
+   "items": 100,
+   "maxSlot": 108,
+   "panels": 100,
+   "stars": 8,
+   "sectors": 11,
+   "imgsAtStart": 8,
+   "startAtBottom": true,
+   "flight": {
+    "scrollTopDelta": -2507,
+    "moved": true
+   },
+   "frames": {
+    "count": 193,
+    "fps": 60,
+    "longestMs": 17
+   },
+   "maxImgsWithSrc": 21,
+   "imgsAfterSettle": 21,
+   "tap": {
+    "expected": 93,
+    "calls": [
+     [
+      "open",
+      93
+     ]
+    ]
+   },
+   "holdOpensNothing": true,
+   "oldestAtTop": true,
+   "homeAtBottom": true,
+   "backCalls": [
+    [
+     "back"
+    ]
+   ],
+   "requestsOutsideOrigin": [],
+   "abortedOffOrigin": 0,
+   "distinctOrigins": [
+    "https://lbf.universe"
+   ],
+   "consoleErrors": []
+  },
+  {
+   "items": 1000,
+   "maxSlot": 1083,
+   "panels": 1000,
+   "stars": 83,
+   "sectors": 109,
+   "imgsAtStart": 4,
+   "startAtBottom": true,
+   "flight": {
+    "scrollTopDelta": -2507,
+    "moved": true
+   },
+   "frames": {
+    "count": 193,
+    "fps": 60,
+    "longestMs": 17
+   },
+   "maxImgsWithSrc": 17,
+   "imgsAfterSettle": 17,
+   "tap": {
+    "expected": 1073,
+    "calls": [
+     [
+      "open",
+      1073
+     ]
+    ]
+   },
+   "holdOpensNothing": true,
+   "oldestAtTop": true,
+   "homeAtBottom": true,
+   "backCalls": [
+    [
+     "back"
+    ]
+   ],
+   "requestsOutsideOrigin": [],
+   "abortedOffOrigin": 0,
+   "distinctOrigins": [
+    "https://lbf.universe"
+   ],
+   "consoleErrors": []
+  }
+ ],
+ "empty": {
+  "emptyVisible": true,
+  "backCalls": [
+   "back"
+  ]
+ }
+}
