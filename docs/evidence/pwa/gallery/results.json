@@ -1,0 +1,355 @@
+{
+ "origin": "http://127.0.0.1:<port>",
+ "viewport": "412x915 touch",
+ "results": [
+  {
+   "name": "store: save+list 3 items (2 photos, 1 video)",
+   "ok": true,
+   "detail": [
+    {
+     "id": 1,
+     "kind": "photo",
+     "w": 270,
+     "h": 360,
+     "durMs": 0,
+     "thumb": 1827,
+     "blob": true
+    },
+    {
+     "id": 2,
+     "kind": "photo",
+     "w": 216,
+     "h": 384,
+     "durMs": 0,
+     "thumb": 2372,
+     "blob": true
+    },
+    {
+     "id": 3,
+     "kind": "video",
+     "w": 216,
+     "h": 384,
+     "durMs": 1500,
+     "thumb": 1296,
+     "blob": true
+    }
+   ]
+  },
+  {
+   "name": "store: every item has a JPEG thumbnail and list() omits the blob",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "store: get() returns the video Blob",
+   "ok": true,
+   "detail": {
+    "kind": "video",
+    "size": 8844,
+    "type": "video/webm"
+   }
+  },
+  {
+   "name": "store: remove",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "persistence: items survive reload",
+   "ok": true,
+   "detail": [
+    1,
+    3
+   ]
+  },
+  {
+   "name": "album: default name",
+   "ok": true,
+   "detail": "My Album"
+  },
+  {
+   "name": "album: invalid names rejected with native messages",
+   "ok": true,
+   "detail": {
+    "def": "My Album",
+    "": "Name can't be empty",
+    "   ": "Name can't be empty",
+    "a/b": "No / \\ : * ? \" < > | in the name",
+    "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx": "Max 40 characters",
+    ".hid": "Name can't start with a dot or contain ..",
+    "a..b": "Name can't start with a dot or contain ..",
+    "q?": "No / \\ : * ? \" < > | in the name",
+    "set": "My Trip"
+   }
+  },
+  {
+   "name": "album: trim + collapse spaces",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "album: rename persists across reload",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "slots: initial slots 1..5 in age order",
+   "ok": true,
+   "detail": [
+    [
+     4,
+     1
+    ],
+    [
+     5,
+     2
+    ],
+    [
+     6,
+     3
+    ],
+    [
+     7,
+     4
+    ],
+    [
+     8,
+     5
+    ]
+   ]
+  },
+  {
+   "name": "slots: survivors keep their slot after delete + album rename",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "slots: deleted slot 2 stays reserved, new item gets max+1 = 6",
+   "ok": true,
+   "detail": {
+    "s": [
+     [
+      4,
+      1
+     ],
+     [
+      6,
+      3
+     ],
+     [
+      7,
+      4
+     ],
+     [
+      8,
+      5
+     ],
+     [
+      9,
+      6
+     ]
+    ],
+    "max": 6
+   }
+  },
+  {
+   "name": "chooser: Album | Memory Universe",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "album: 8 cells, 1-2 video markers",
+   "ok": true,
+   "detail": "6 photos · 2 videos"
+  },
+  {
+   "name": "album: thumbnails loaded as object URLs",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "safe-area: overlay + viewer bar use env(safe-area-inset-top)",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "album: shows storage estimate",
+   "ok": true,
+   "detail": "Stored on this device: 0 MB of 10.0 GB available"
+  },
+  {
+   "name": "album UI: rename + toast",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "album UI: invalid name shows native message and reverts",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "share: fallback downloads the file (nothing uploaded)",
+   "ok": true,
+   "detail": "Grid_Test-16.jpg"
+  },
+  {
+   "name": "share: navigator.share({files}) used when canShare, no download",
+   "ok": true,
+   "detail": [
+    [
+     "Grid_Test-16.jpg",
+     "image/jpeg",
+     2636
+    ]
+   ]
+  },
+  {
+   "name": "delete: cancel keeps item",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "delete: item removed and grid refreshed (7)",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "viewer: video element plays",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "universe 10: 10 panels, flight moves, thumbs are blob URLs",
+   "ok": true,
+   "detail": {
+    "panels": 10,
+    "flightMoved": true
+   }
+  },
+  {
+   "name": "universe 10: <=48 imgs with src (max 10); fps readout 25.4 (longest frame 867 ms)",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "universe 10: tap opens viewer",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "universe 10: close removes iframe + window.LBF",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "universe 100: 100 panels, flight moves, thumbs are blob URLs",
+   "ok": true,
+   "detail": {
+    "panels": 100,
+    "flightMoved": true
+   }
+  },
+  {
+   "name": "universe 100: <=48 imgs with src (max 21); fps readout 57.5 (longest frame 33 ms)",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "universe 100: tap opens viewer",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "universe 100: close removes iframe + window.LBF",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "universe 1000: 1000 panels, flight moves, thumbs are blob URLs",
+   "ok": true,
+   "detail": {
+    "panels": 1000,
+    "flightMoved": true
+   }
+  },
+  {
+   "name": "universe 1000: <=48 imgs with src (max 22); fps readout 60.4 (longest frame 17 ms)",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "universe 1000: tap opens viewer",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "universe 1000: close removes iframe + window.LBF",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "gate E dwell: 1-2 in-view videos play after ~600 ms stationary (muted, looped, inline)",
+   "ok": true,
+   "detail": {
+    "dwellPlaying": 1,
+    "t1": [
+     0.667747
+    ],
+    "t2": [
+     1.396942
+    ]
+   }
+  },
+  {
+   "name": "gate E: app hidden -> no video playing",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "gate E: videos leave play when off-screen after a jump (all mounted ones in view, <=2)",
+   "ok": true,
+   "detail": {
+    "mounted": 1
+   }
+  },
+  {
+   "name": "gate E approach: video plays while flight approaches it, never more than 2 mounted/playing",
+   "ok": true,
+   "detail": {
+    "sawMoving": true,
+    "movingPlay": 1,
+    "maxPlay": 1
+   }
+  },
+  {
+   "name": "gate E cap: with many videos in view exactly 2 play",
+   "ok": true,
+   "detail": {
+    "inViewVideoPanels": 6,
+    "mounted": 2,
+    "playing": 2
+   }
+  },
+  {
+   "name": "quota: clear message, existing items kept",
+   "ok": true,
+   "detail": {
+    "err": {
+     "code": "quota",
+     "msg": "Not enough storage on this device. Delete some memories or free space, then try again. Nothing already saved was lost."
+    },
+    "count": 2
+   }
+  },
+  {
+   "name": "no request left the origin",
+   "ok": true,
+   "detail": []
+  },
+  {
+   "name": "no console errors",
+   "ok": true,
+   "detail": []
+  }
+ ]
+}
