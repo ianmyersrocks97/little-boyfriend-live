@@ -28,34 +28,22 @@ const css = c => `rgb(${c.join(',')})`;
 const STRIP_MODES = ['COACH', 'TINTED', 'OFF'];
 const stripColor = (idx, mode) => mode === 'OFF' ? null : mode === 'COACH' || idx === 0 ? DEFAULT_STRIP : hsl((idx - 1) * 3 * 15, .65, .60);
 
-// ------------------------------------------------------------------ Look.kt port (params, presets, intensity master)
-const PARAMS = [
-  ['focusY', 'Focus Y', 0, 1, null], ['focusWidth', 'Band width', .05, 1, null], ['feather', 'Feather', .02, .5, null],
-  ['top', 'Top blur', 0, 1, 0], ['bottom', 'Bottom blur', 0, 1, 0], ['radius', 'Blur radius px', 0, 100, 0], ['angle', 'Angle °', -90, 90, null],
-  ['saturation', 'Saturation', .5, 1.6, 1], ['contrast', 'Contrast', .7, 1.4, 1], ['gamma', 'Gamma', .7, 1.4, 1], ['exposure', 'Exposure EV', -2, 2, 0],
-  ['sharpness', 'Sharpness', 0, .3, 0], ['cadence', 'Motion cadence', 0, 30, null],
-  ['temperature', 'Warmth (− cooler, + warmer)', -1, 1, 0], ['tint', 'Tint (− green, + magenta)', -1, 1, 0], ['vibrance', 'Vibrance', 0, 1, 0],
-  ['rolloff', 'Highlight roll-off', 0, 1, 0], ['grain', 'Film grain (>1 = heavy)', 0, 3, 0], ['grainSize', 'Grain size px', 1, 8, null], ['speed', 'Saved speed ×', 1, 2, null],
-].map(([key, label, min, max, neutral]) => ({ key, label, min, max, neutral }));
-const v1 = (...v) => [...v, 0, 0, 0, 0, 0, 1.5, 1];
-const strong = g => [.80, .40, .38, .75, .85, 41.3, -.36, 1.12, 1.12, 1, .10, .18, 10, -.12, -.09, .52, .44, g, 4, 1.5];
-const BUILT_IN = {
-  'Strong Miniature': strong(1.75), 'Strong Miniature — Reference': strong(1),
-  'Stronger miniature': [.50, .36, .25, .85, .95, 56, 0, 1.12, 1.12, 1, .10, .08, 10, -.30, .05, .45, .35, .35, 1.5, 1.5],
-  'Classic': v1(.50, .40, .25, .75, .85, 48, 0, 1.25, 1.15, 1, 0, .10, 15),
-  'Subtle': v1(.50, .55, .22, .45, .55, 24, 0, 1.12, 1.08, 1, 0, .06, 20),
-  'Extreme': v1(.52, .22, .25, .95, 1, 80, 0, 1.40, 1.20, 1, 0, .12, 10),
-  'Ocular natural': v1(.50, .65, .25, .20, .30, 18, 0, 1.03, 1.04, 1, 0, .03, 0),
-};
-const CADENCE = [['Natural', 0], ['Light 20', 20], ['LB 15', 15], ['Clay 12', 12], ['Extreme 10', 10], ['Exp 8', 8], ['Extreme 8 Live', 8]];
+// ------------------------------------------------------------------ Look params, presets, cadence: ONE source = effects.v1.json (extracted from Look.kt / TempoModel.kt)
+let FX = null;
+try { FX = await (await fetch('effects.v1.json')).json(); } catch (e) { console.error('effects.v1.json', e); }
+if (!FX) { showMsg0('Could not load the look definitions (effects.v1.json). Check your connection and reload.'); throw new Error('effects.v1.json missing'); }
+function showMsg0(t) { $('msg-text').textContent = t; $('msg-retry').hidden = true; $('msg').hidden = false; }
+const PARAMS = FX.look.params;
+const BUILT_IN = Object.fromEntries(Object.entries(FX.look.presets).map(([n, o]) => [n, PARAMS.map(p => o[p.key] ?? p.def)]));
+const CADENCE = Object.entries(FX.tempo.modes);
 const LIVE = 'Extreme 8 Live';
 const FRAMES = [['dollhouse', 'Pink dollhouse'], ['birdhouse', 'Birdhouse'], ['mason_jar', 'Mason jar'], ['cardboard_box', 'Cardboard box'], [null, 'None (drawn)']];
 const MAT_SIZE = 6; // MaterialColor.PALETTES: index 0 = original + 5 colours per frame
 
 // ------------------------------------------------------------------ state
 let customs = pref('custom', {});
-let presetName = pref('preset', 'Strong Miniature');
-let values = (customs[presetName] || BUILT_IN[presetName] || BUILT_IN['Strong Miniature']).slice();
+let presetName = pref('preset', FX.look.default);
+let values = (customs[presetName] || BUILT_IN[presetName] || BUILT_IN[FX.look.default]).slice();
 let intensity = pref('intensity', 1), mono = pref('bw', false);
 let cadMode = pref('cadMode', 'Natural'), anticipate = pref('anticipate', true);
 let frameIdx = ((pref('frameIdx', 0) % METAL.length) + METAL.length) % METAL.length;
@@ -70,13 +58,12 @@ const mot = hw.motion();
 const idx = k => PARAMS.findIndex(p => p.key === k);
 
 function effective() {
-  const t = Math.min(1, Math.max(0, intensity)), o = {};
-  PARAMS.forEach((p, i) => { o[p.key] = p.neutral == null ? values[i] : p.neutral + (values[i] - p.neutral) * t; });
-  return o;
+  const o = {}; PARAMS.forEach((p, i) => { o[p.key] = values[i]; }); return o;   // RAW preset values: renderer.setLook applies the intensity master itself
 }
 function pushLook() {
   if (!renderer) return;
-  renderer.setLook({ ...effective(), bw: mono, intensity, preset: presetName, anticipate });
+  renderer.setLook({ ...effective(), bw: mono, intensity });
+  renderer.setAnticipation(anticipate);
   renderer.setTempo(cadMode);
 }
 
@@ -139,13 +126,26 @@ async function startCamera() {
   try {
     cam = await hw.openCamera({ facing, host: app });
     cam.onended = () => { const c = cam; cam = null; c?.stop(); renderer?.setSource(null); $('testcard').hidden = false; $('testcard').textContent = 'Camera stopped.'; showMsg(hw.cameraHelp('busy')); };
-    renderer.setSource(cam.video); $('testcard').hidden = true; hideMsg();
+    renderer.setMirror(cam.facing === 'user'); renderer.setSource(cam.video); $('testcard').hidden = true; hideMsg();
     cam.video.play?.().catch(() => {});
+    const c = cam; stableVideo(c.video).then(() => { if (cam === c) renderer.reveal(); });
   } catch (e) {
     renderer.setSource(null);
     $('testcard').hidden = false; $('testcard').textContent = 'No camera: test card shown. The rest of the app still works.';
     showMsg(hw.cameraHelp(hw.cameraErrorKind(e)), hw.cameraErrorKind(e) !== 'notfound' && hw.cameraErrorKind(e) !== 'insecure');
   } finally { camBusy = false; refreshPhotoReady(); }
+}
+/** Resolves when the video has decoded frames and its clock is advancing (camera live and stable); gives up after 4 s. */
+function stableVideo(v) {
+  return new Promise(res => {
+    const t0 = performance.now(); let last = -1, n = 0;
+    const poll = () => {
+      if (v.readyState >= 2 && v.videoWidth && v.currentTime !== last) { last = v.currentTime; if (++n >= 6) return res(); }
+      if (performance.now() - t0 > 4000) return res();
+      setTimeout(poll, 60);
+    };
+    poll();
+  });
 }
 function stopCamera() { if (!cam) return; const c = cam; cam = null; c.onended = null; c.stop(); renderer?.setSource(null); }
 async function flipCamera() { facing = facing === 'environment' ? 'user' : 'environment'; setPref('facing', facing); stopCamera(); await startCamera(); }
@@ -194,12 +194,12 @@ async function startRec() {
   if (voice) await voice.resume();
   let audio = voice ? voice.stream : m;
   if (!audio) toast('No microphone: video will be silent');
-  try { rec = hw.recorder(renderer.outputCanvas, audio); rec.start(); } catch (e) { rec = null; return toast('Cannot record: ' + (e.message || e)); }
-  recT0 = performance.now(); setRecUI(true);
+  try { rec = hw.recorder(renderer.outputCanvas, audio); rec.start(); } catch (e) { rec = null; renderer.setAdaptive(true); return toast('Cannot record: ' + (e.message || e)); }
+  renderer.setAdaptive(false); recT0 = performance.now(); setRecUI(true);
   recTimer = setInterval(() => { $('b-rec').querySelector('.lb').textContent = 'REC ' + fmt(Math.floor((performance.now() - recT0) / 1000)); }, 250);
 }
 async function stopRec() {
-  clearInterval(recTimer); const r = rec; rec = null; setRecUI(false);
+  clearInterval(recTimer); const r = rec; rec = null; setRecUI(false); renderer?.setAdaptive(true);
   if (!r) return;
   try {
     const { blob, mime, durMs } = await r.stop(), c = renderer.outputCanvas;
@@ -213,7 +213,7 @@ const toggleRec = () => (rec ? stopRec() : startRec());
 async function openGallery() {
   if (!galleryMod) return toast('Gallery is not available');
   overlayOpen = true; $('overlay').hidden = false;
-  galleryMod.openGallery($('overlay'), { onClose: () => { overlayOpen = false; $('overlay').hidden = true; $('overlay').innerHTML = ''; } });
+  (galleryMod.openGalleryChooser || galleryMod.openGallery)($('overlay'), { onClose: () => { overlayOpen = false; $('overlay').hidden = true; $('overlay').innerHTML = ''; } });
 }
 
 // ------------------------------------------------------------------ settings sheet
@@ -274,6 +274,8 @@ const TAB = {
     p.append(btn(`Light strip: ${stripMode.toLowerCase()} (tap to change)`, () => { cycleStrip(); redo(); }));
     p.append(row(btn('Replay reveal', () => renderer?.reveal()), btn('Recenter', () => mot.recenter()),
       ...['high', 'balanced', 'low'].map(q => btn((quality === q ? '✓ ' : '') + q, () => { quality = q; setPref('quality', q); renderer?.setQuality(q); redo(); }))));
+    const mats = renderer?.listMaterials?.().filter(m => m.status === 'ship') || [];
+    if (mats.length > 1) p.append(note('Material (camera picture only):'), row(...mats.map(m => btn((material === m.id ? '✓ ' : '') + m.name, () => { material = m.id; setPref('material', m.id); renderer.setMaterial(m.id); redo(); }))));
     p.append(note('Surround models (Small/Large on-device inpainting) are Android-only; the web app uses the procedural/photo surround.'));
   },
   Camera(p, redo) {
@@ -307,7 +309,7 @@ const TAB = {
   },
 };
 function setVoiceMode(speech, redo) { voiceSpeech = speech; voiceVal = speech ? VoiceMath.SEMI_DEFAULT : VoiceMath.OCT_DEFAULT; setPref('voiceSpeech', speech); setPref('voiceVal', voiceVal); voice?.setParams({ speech, value: voiceVal }); redo(); }
-let quality = pref('quality', 'high');
+let quality = pref('quality', 'high'), material = pref('material', 'original');
 TABS.forEach(t => $('tabs').append(btn(t, () => showTab(t))));
 $('sheet-close').onclick = () => setSheet(false);
 
@@ -367,13 +369,13 @@ async function boot() {
     else { [R, S, G] = await Promise.all([import('./render.mjs'), import('./store.mjs'), import('./gallery.mjs')]); S = S.default?.save ? S.default : S; }
   } catch (e) { showMsg('Could not load the app engine: ' + (e.message || e), false); console.error(e); initSW(); return; }
   store = STUBS ? R.store : S; galleryMod = G;
-  let effects = null;
-  if (!STUBS) { try { effects = await (await fetch('effects.v1.json')).json(); } catch (e) { console.warn('effects.v1.json', e); } }
-  try { renderer = await R.createRenderer($('out'), { effects, base: new URL('./', location.href).href }); }
+  try { renderer = await R.createRenderer($('out'), { effects: FX, base: new URL('./', location.href).href }); }
   catch (e) { showMsg('Renderer failed to start: ' + (e.message || e), false); console.error(e); initSW(); return; }
   if (TEST) window.__lbf.store = store;
   applyScene(); renderer.setQuality(quality); pushLook();
-  mot.onPose(p => renderer.setPose(p));
+  if (material !== 'original') renderer.setMaterial(material);
+  // DeviceOrientation: alpha grows when turning LEFT, beta grows when the rear camera aims UP; the renderer wants yaw + = aimed right, pitch + = aimed up (native SIGN_X=1/SIGN_Y=-1 live inside the renderer)
+  mot.onPose(p => renderer.setPose({ yaw: -p.yaw, pitch: p.pitch, roll: p.roll }));
   if (!hw.capabilities.recorder) { $('b-rec').hidden = true; toast('Recording is not supported in this browser'); }
 
   // rAF drives the renderer; idle when the page is hidden or the gallery covers it (except while recording)

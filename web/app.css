@@ -136,5 +136,5 @@ button { font: inherit; color: inherit; }
 #install, #overlay { position: absolute; inset: 0; z-index: 40; }
 #install { background: rgba(0,0,0,.7); display: flex; align-items: flex-end; padding: 12px calc(12px + var(--ir)) calc(12px + var(--ib)) calc(12px + var(--il)); }
 #install .card { background: #1a1320; border: 1px solid var(--cell-edge); border-radius: 14px; padding: 14px; width: 100%; }
-#overlay { background: #000; padding: var(--it) var(--ir) var(--ib) var(--il); z-index: 35; overflow: hidden; }
+#overlay { background: transparent; padding: var(--it) var(--ir) var(--ib) var(--il); z-index: 35; overflow: hidden; }
 #overlay > * { height: 100%; }

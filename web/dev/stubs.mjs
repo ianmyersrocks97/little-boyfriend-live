@@ -14,6 +14,7 @@ export async function createRenderer(canvas) {
     setTempo(m) { log.state.tempo = m; rec('setTempo', m); },
     setPose(p) { log.state.pose = p; },
     reveal() { rec('reveal'); },
+    setMirror(on) { rec('setMirror', on); }, setAnticipation(on) { rec('setAnticipation', on); }, setAdaptive(on) { rec('setAdaptive', on); },
     setQuality(q) { log.state.quality = q; },
     frame(now) {
       const W = canvas.width, H = canvas.height;

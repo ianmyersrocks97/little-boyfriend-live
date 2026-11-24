@@ -136,7 +136,7 @@ await page.click('#panel >> text=/^Color:/');
 ok('Scene: Color button cycles material colour', await ev(() => window.__stub.state.mat === 1));
 await shot('shell-settings-scene');
 await page.click('#tabs >> text=Presets'); await page.click('#panel >> text=Classic');
-ok('Presets: Classic applies', await ev(() => window.__stub.state.look?.preset === 'Classic' && window.__stub.state.look?.cadence === 15));
+ok('Presets: Classic applies', await ev(() => window.__stub.state.look?.cadence === 15 && window.__stub.state.look?.focusWidth === 0.4));
 await page.click('#tabs >> text=Presets'); await page.click('#panel >> text=Strong Miniature');
 for (const t of ['Camera', 'Output', 'Diag']) { await page.click(`#tabs >> text=${t}`); ok(`tab ${t} renders`, (await ev(() => document.getElementById('panel').textContent.length)) > 20); }
 ok('APK link visible in sheet', await page.isVisible('#sheetfoot a.apk') && (await page.getAttribute('#sheetfoot a.apk', 'href')) === '/games/lilboyfriend/');

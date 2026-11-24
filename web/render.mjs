@@ -62,13 +62,14 @@ function makeProgram(gl, vs, fs, name) {
   const p = gl.createProgram();
   const v = compile(gl, gl.VERTEX_SHADER, vs, name + ' vert'), f = compile(gl, gl.FRAGMENT_SHADER, fs, name + ' frag');
   gl.attachShader(p, v); gl.attachShader(p, f);
-  gl.bindAttribLocation(p, 0, 'aPosition'); gl.bindAttribLocation(p, 1, 'aTextureCoord');
+  gl.bindAttribLocation(p, 0, 'aPosition'); gl.bindAttribLocation(p, 1, 'aTextureCoord'); gl.bindAttribLocation(p, 0, 'aPos');
   gl.linkProgram(p);
   if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(`program ${name} failed to link: ${gl.getProgramInfoLog(p)}`);
   gl.deleteShader(v); gl.deleteShader(f);
   const cache = new Map();
   return {id: p, name, u(n) { if (!cache.has(n)) cache.set(n, gl.getUniformLocation(p, n)); return cache.get(n); }};
 }
+const MAT_VERT = 'attribute vec3 aPos; varying vec2 vUv; void main(){ vUv = aPos.xy*0.5+0.5; gl_Position = vec4(aPos.xy,0.,1.); }';
 function texParams(gl, filter = gl.LINEAR) {
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, filter); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, filter);
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
@@ -106,7 +107,7 @@ export async function createRenderer(canvas, {effects, base} = {}) {
   if (!effects || typeof effects === 'string') effects = await (await fetch(effects ?? new URL('./effects.v1.json', base).href)).json();
   const gl = canvas.getContext('webgl2', {alpha: false, antialias: false, depth: false, stencil: false, preserveDrawingBuffer: true, powerPreference: 'high-performance'});
   if (!gl) throw new Error('WebGL2 is not available');
-  return new Renderer(canvas, gl, effects, base);
+  return new Renderer(canvas, gl, effects, base).ready();
 }
 
 class Renderer {
@@ -141,6 +142,7 @@ class Renderer {
     this.stat = {fps: 0, uniqueFps: 0, ms: 0, w: 0, h: 0, held: 0, misses: 0};
     this.win = {t0: 0, frames: 0, ticks: 0}; this.dtEma = 16.7; this.lowSince = 0; this.headSince = 0; this.headCount = 0; this.lastTierChange = 0; this.gpuMs = 0; this.sampleN = 0;
     this.log = {unique: [], states: []};
+    this.matReg = null; this.matWanted = 'original'; this.matActive = null; this.matCache = new Map(); this.matStatus = ''; this.matExec = 0; this.matSwitches = 0; this.presented = 0; this.matSeq = 0;
     const self = this;
     this.debug = {
       get adaptive() { return self.adaptive; }, set adaptive(v) { self.adaptive = !!v; },
@@ -187,7 +189,9 @@ class Renderer {
     this.srcTex = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, this.srcTex); texParams(gl);
     this.srcSize = [0, 0]; this.haveCam = false; this.staticDone = false; this.nextVirtual = 0; this.pending = 0;
     this.fsGpu = null;
+    this.matCache = new Map(); this.matActive = null;   // programs belong to the old context
     this.#resize();
+    if (this.matWanted !== 'original') this.setMaterial(this.matWanted);
   }
 
   tierInfo() { return this.tiers.find(t => t.name === this.tier) ?? this.tiers[0]; }
@@ -215,6 +219,7 @@ class Renderer {
 
   #freeTargets() {
     const gl = this.gl;
+    for (const m of this.matCache.values()) for (const ps of m.passes) { freeTarget(gl, ps.target); ps.target = null; }
     for (const t of [this.cam, this.held, this.cf, this.glassOut, this.lumaT, ...(this.mT || []), ...(this.mO || []), ...(this.gT || []), ...(this.gO || [])]) freeTarget(gl, t);
     this.cam = this.held = this.cf = this.glassOut = this.lumaT = null;
   }
@@ -291,6 +296,73 @@ class Renderer {
 
   reveal() { this.revealPending = true; this.poseLockPending = true; this.poseRef = null; this.rel = {yaw: 0, pitch: 0, tilt: 0}; }
 
+  async ready() { await this.#loadRegistry(); return this; }
+
+  // ============================================================ material stage (MATERIALS_CONTRACT.md): registry + GLSL in materials/, no per-material code here
+  async #loadRegistry() {
+    if (!this.matReg) {
+      try { this.matReg = await (await fetch(new URL('materials/materials.json', this.base).href)).json(); }
+      catch (e) { console.warn('materials.json', e); this.matReg = {materials: [{id: 'original', name: 'Original', status: 'ship', passes: []}]}; }
+    }
+    return this.matReg;
+  }
+  /** [{id, name, status, disabled}] — 'original' first; candidate/rejected are listed with their status so the shell can hide them. */
+  listMaterials() { return (this.matReg?.materials ?? [{id: 'original', name: 'Original', status: 'ship'}]).map(m => ({id: m.id, name: m.name, status: m.status, disabled: !!this.matCache.get(m.id)?.failed})); }
+  /** Unknown id -> original. A failed compile disables that material and leaves original. Re-renders the held pose without advancing motion. */
+  async setMaterial(id) {
+    this.matWanted = id || 'original'; const my = ++this.matSeq;
+    const reg = await this.#loadRegistry();
+    if (my !== this.matSeq) return this.matWanted;
+    const def = reg.materials.find(m => m.id === this.matWanted);
+    if (!def || !def.passes?.length) { this.matActive = null; this.matStatus = def || this.matWanted === 'original' ? '' : 'unknown material, using Original'; this.matSwitches++; this.needsRender = true; return 'original'; }
+    let m = this.matCache.get(def.id);
+    if (!m) { m = await this.#compileMaterial(def); this.matCache.set(def.id, m); }
+    if (my !== this.matSeq) return this.matWanted;
+    this.matSwitches++; this.needsRender = true;
+    if (m.failed) { this.matActive = null; this.matStatus = `${def.name} disabled: ${m.failed}`; return 'original'; }
+    this.matActive = m; this.matStatus = ''; return def.id;
+  }
+  async #compileMaterial(def) {
+    const gl = this.gl, dir = new URL('materials/', this.base).href, txt = async n => { const r = await fetch(dir + n); if (!r.ok) throw new Error(n + ' ' + r.status); return r.text(); };
+    const m = {id: def.id, name: def.name, passes: [], texs: [], failed: ''};
+    try {
+      const common = await txt('common.glsl').catch(() => '');
+      const head = '#ifdef GL_FRAGMENT_PRECISION_HIGH\nprecision highp float;\n#else\nprecision mediump float;\n#endif\n';
+      for (const ps of def.passes) {
+        const frag = head + common + '\n' + await txt(ps.frag);
+        m.passes.push({scale: ps.scale ?? 1, prog: makeProgram(gl, MAT_VERT, frag, 'material.' + ps.frag), target: null});
+      }
+      for (const t of (def.textures ?? []).slice(0, 4)) {
+        const img = new Image(); img.src = dir + (t.startsWith?.('textures/') ? t : 'textures/' + t); await img.decode();
+        const tex = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, tex);
+        gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, img);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.REPEAT); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.REPEAT);
+        m.texs.push(tex);
+      }
+    } catch (e) { m.failed = String(e.message || e).split('\n')[0].slice(0, 160); console.warn('material', def.id, e); }
+    return m;
+  }
+  /** Runs the active material's passes on `src` (a w x h texture, already oriented/cropped). Returns the texture the tilt-shift should read. */
+  #material(src) {
+    const m = this.matActive; if (!m) return src;
+    const gl = this.gl, w = this.w, h = this.h, seed = this.Look.seedOf(this.frameId);
+    this.matExec++;
+    m.passes.forEach((ps, i) => {
+      if (!ps.target) ps.target = makeTarget(gl, Math.max(1, Math.round(w * ps.scale)), Math.max(1, Math.round(h * ps.scale)));
+      const t = ps.target, P = ps.prog;
+      this.#pass(P, t, t.w, t.h, () => {
+        this.#bind(P, 'uSrc', 0, src);
+        for (let j = 0; j < 4; j++) this.#bind(P, 'uPass' + j, 1 + j, j < i ? m.passes[j].target.tex : this.dummy);
+        for (let j = 0; j < 4; j++) this.#bind(P, 'uTex' + j, 5 + j, m.texs[j] ?? this.dummy);
+        gl.uniform2f(P.u('uTexel'), 1 / w, 1 / h); gl.uniform2f(P.u('uSize'), t.w, t.h);
+        gl.uniform1f(P.u('uRef'), Math.min(t.w, t.h) / 1080); gl.uniform1f(P.u('uSeed'), seed);
+      });
+    });
+    gl.activeTexture(gl.TEXTURE0);
+    return m.passes[m.passes.length - 1].target.tex;
+  }
+
   setQuality(q) {
     if (!this.tiers.some(t => t.name === q)) throw new Error('unknown quality ' + q);
     this.ceiling = q; if (this.tier !== q) this.#setTier(q, 'user');
@@ -303,7 +375,7 @@ class Renderer {
     this.tier = q; this.lastTierChange = this.lastNow; this.lowSince = 0; this.headCount = 0; this.#resize();
   }
 
-  stats() { return {fps: this.stat.fps, uniqueFps: this.stat.uniqueFps, ms: this.stat.ms, quality: this.tier, w: this.w, h: this.h, held: this.stat.held, misses: this.stat.misses, reveal: this.vstate, tempo: this.model ? this.model.state : null}; }
+  stats() { return {fps: this.stat.fps, uniqueFps: this.stat.uniqueFps, ms: this.stat.ms, quality: this.tier, w: this.w, h: this.h, held: this.stat.held, misses: this.stat.misses, reveal: this.vstate, tempo: this.model ? this.model.state : null, material: this.matActive ? this.matActive.id : 'original', material_executions: this.matExec, material_switches: this.matSwitches, unique_poses: this.frameId, presented: this.presented, material_status: this.matStatus}; }
 
   async photo() {
     this.frame(this.lastNow || performance.now(), true);
@@ -476,6 +548,7 @@ class Renderer {
     this.needsRender = false;
     this.frameId++;
     if (!coverDone) this.#cover(P.cover, this.cam, this.srcTex);
+    src = this.#material(src);   // held camera pose -> material (only when a new pose is accepted) -> tilt-shift
     const out = this.held, w = this.w, h = this.h;
     if (this.bypass || this.Look.isBlurNeutral(p)) {
       this.#pass(P.copy, out, w, h, () => this.#bind(P.copy, 'uTex', 0, src));
@@ -679,7 +752,7 @@ class Renderer {
     this.#miniature(nowMs, fresh);
     this.#glass(nowMs);
     this.#finish(nowMs);
-    this.win.frames++;
+    this.win.frames++; this.presented++;
     if (timed) { gl.finish(); this.gpuMs = this.gpuMs ? this.gpuMs * 0.7 + (performance.now() - t0) * 0.3 : performance.now() - t0; this.stat.ms = this.gpuMs; }
     this.#publish(nowMs, isLive(this));
     if (!force) { this.#trackDt(nowMs, dt); this.#adapt(nowMs, timed); }

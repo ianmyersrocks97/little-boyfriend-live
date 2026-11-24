@@ -1,0 +1,6 @@
+{ "schema": 1, "version": "m0",
+  "materials": [
+    { "id": "original", "name": "Original", "status": "ship", "passes": [] },
+    { "id": "test_posterize", "name": "Test posterize", "status": "candidate",
+      "passes": [ { "frag": "test_posterize.glsl", "scale": 1.0 } ], "textures": [] }
+  ] }
