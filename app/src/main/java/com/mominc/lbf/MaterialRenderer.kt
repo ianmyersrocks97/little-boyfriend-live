@@ -37,7 +37,7 @@ class MaterialRenderer(private val assets: AssetManager) {
       val ps = ArrayList<Pass>()
       for (p in m.passes) ps.add(Pass(program(MaterialShaderSource.fragment(common, text("$dir/${p.frag}")), p.frag), p.scale))
       passes = ps
-      texIds = IntArray(m.textures.size) { texture("$dir/textures/${m.textures[it]}") }
+      texIds = IntArray(m.textures.size) { texture("$dir/${m.textures[it]}") }
       material = m
     } catch (e: Exception) { unload(); throw if (e is MaterialException) e else MaterialException("${m.id}: ${e.message}") }
   }
