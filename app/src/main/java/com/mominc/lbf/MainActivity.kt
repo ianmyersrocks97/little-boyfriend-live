@@ -66,7 +66,7 @@ class MainActivity : Activity(), ConnectChecker {
   private val main = Handler(Looper.getMainLooper())
   private val prefs by lazy { getSharedPreferences("lbf", MODE_PRIVATE) }
   private val filter = MiniatureFilter()
-  private val finish = FinishFilter()
+  private val finish = FinishFilter().also { it.seedKey = { filter.frameId } } // grain holds with the held pose
   private val glass = GlassFilter()
   private var sceneStyle = SceneStyle.PHOTO_DOLLHOUSE
   private var tune = FrameTune()

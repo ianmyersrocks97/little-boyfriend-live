@@ -24,11 +24,11 @@ class FinishFilter : BaseFilterRender() {
   /** Black & White (Look settings): Rec.709 luma after the grade, before grain. Never touches saved colour values. */
   @Volatile var mono = false
   /** Optional grain seed key (e.g. the selected held-frame id from the temporal worker). null = per output tick (legacy). */
-  @Volatile var seedKey: Long? = null
+  @Volatile var seedKey: (() -> Long)? = null
   /** Output-tick counter; also the grain seed, so a photo's grain is reproducible from [seed]. GL-thread write. */
   @Volatile var tickId = 0L
     private set
-  val seed get() = seedOf(seedKey ?: tickId)
+  val seed get() = seedOf(seedKey?.invoke() ?: tickId)
 
   private var prog = 0
   private var aPos = 0
