@@ -561,12 +561,12 @@ float sig2f(float s) { return s < 6.4 ? s / 6.4 : min(4.0, 1.0 + log2(s / 6.4));
 void main() {
   vec2 o = vec2(v.x, 1.0 - v.y);
   bool dep = uFr > 0.5 && uDp > 0.5;
-  vec2 fw = vec2(0.0); vec3 sd = vec3(0.5); float dw = 1.0, dIn = 1.0, f = uF;
+  vec2 fw = vec2(0.0); vec3 sdv = vec3(0.5); float dw = 1.0, dIn = 1.0, f = uF;
   if (dep) {
     // wall layer: own zoom + pose shift; dw = signed distance inside the opening (aperture short-side units), dIn = inside the recessed inner boundary
     fw = uFc + (uWc + (o - 0.5) / uWz - 0.5) * uFv + uWsh;
-    sd = texture2D(fD, fw).rgb;
-    dw = (sd.r - 0.5) * 2.0 * DR / uDc.x;
+    sdv = texture2D(fD, fw).rgb;
+    dw = (sdv.r - 0.5) * 2.0 * DR / uDc.x;
     dIn = dw - uDa.x;
     f = max(f, sig2f(uDa.y * (1.0 - smoothstep(0.0, uDa.z, dIn))));   // camera inner-edge blur: max with transition/hold blur, never stacked
   }
@@ -583,11 +583,13 @@ void main() {
     float vig = uDb.z * uDc.z * (1.0 - smoothstep(0.0, uDb.w, dIn));
     c *= clamp((1.0 - contact) * (1.0 - vig), 0.0, 1.0);          // contact shadow + aperture vignette on the camera only
     // inner wall: rim material projected along the SDF normal, shaded by depth and a fixed upper-left key; extends [hide] under the rim
-    vec2 nr = sd.gb * 2.0 - 1.0; nr /= max(length(nr), 1e-3);
+    vec2 nr = sdv.gb * 2.0 - 1.0; nr /= max(length(nr), 1e-3);
     vec2 pe = fw - vec2(nr.x, nr.y * uDc.y) * (max(dw, 0.0) * uDc.x + 0.012);
-    vec4 wr = recolor(texture2D(fS, pe), texture2D(fM, pe).r);
+    vec4 w1 = texture2D(fS, pe);
+    if (w1.a < 0.9) { pe = fw - vec2(nr.x, nr.y * uDc.y) * (max(dw, 0.0) * uDc.x + 0.045); w1 = texture2D(fS, pe); }   // frayed edge: step further out to solid material
+    vec4 wr = recolor(w1, texture2D(fM, pe).r);
     float lit = 0.75 + 0.25 * dot(nr, vec2(-0.5, -0.85));
-    vec3 wc = wr.rgb / max(wr.a, 1e-3) * mix(0.95, 0.35, clamp(dw / max(uDa.x, 1e-3), 0.0, 1.0)) * lit;
+    vec3 wc = wr.rgb / max(wr.a, 0.5) * mix(0.95, 0.35, clamp(dw / max(uDa.x, 1e-3), 0.0, 1.0)) * lit;
     float wa = (1.0 - smoothstep(uDa.x * 0.75, uDa.x, dw)) * smoothstep(-uDa.w - 0.02, -uDa.w, dw);
     c = mix(c, wc, wa);
   }
