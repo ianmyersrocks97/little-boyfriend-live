@@ -4,7 +4,6 @@ import kotlin.math.exp
 import kotlin.math.ln
 import kotlin.math.max
 import kotlin.math.min
-import kotlin.math.sqrt
 import kotlin.math.tanh
 
 /** Pure photo-frame math (no GL / Android) so it can be unit tested. See docs/FRAMES_CONTRACT.md. */
@@ -43,7 +42,8 @@ object FrameMath {
   fun revealZoomStart(rx: Float, ry: Float, fvx: Float, fvy: Float): Float {
     val ex = rx / fvx; val ey = ry / fvy
     if (ex <= 0f || ey <= 0f) return 1f
-    return (1.05f * 0.5f * sqrt(1f / (ex * ex) + 1f / (ey * ey))).coerceIn(1f, 3f)
+    // aperture half-extents are its bounding box (the openings are near-rectangular): cover the screen box, a hair over.
+    return (1.03f * 0.5f * max(1f / ex, 1f / ey)).coerceIn(1f, 3f)
   }
 
   /** Zoom-out magnification: same log-lerp + smoothstep curve as the original reveal (RevealMath.scale). mStart at scale 1, 1 at [finalScale]. */

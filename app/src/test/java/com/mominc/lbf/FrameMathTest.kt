@@ -85,7 +85,7 @@ class FrameMathTest {
       val cx = FrameMath.zoomCentre(ms, ms, ox); val cy = FrameMath.zoomCentre(ms, ms, oy)
       for (sx in listOf(0f, 1f)) for (sy in listOf(0f, 1f)) {
         val px = cx + (sx - 0.5f) / ms; val py = cy + (sy - 0.5f) / ms
-        val ad = Math.hypot(((px - ox) * fvx / l[2]).toDouble(), ((py - oy) * fvy / l[3]).toDouble())
+        val ad = maxOf(Math.abs((px - ox) * fvx / l[2]), Math.abs((py - oy) * fvy / l[3]))
         assertTrue("corner $sx,$sy ad=$ad", ad < 1.0)
       }
     }
