@@ -1,0 +1,139 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>LBF engine harness</title>
+<style>
+  :root { color-scheme: dark; }
+  body { margin: 0; background: #14101a; color: #e8e2f0; font: 13px/1.35 system-ui, sans-serif; display: flex; flex-wrap: wrap; gap: 12px; padding: 8px; }
+  #stage { width: 270px; aspect-ratio: 9 / 16; background: #000; border-radius: 6px; overflow: hidden; flex: none; }
+  #out { width: 100%; height: 100%; display: block; }
+  #panel { flex: 1 1 260px; min-width: 240px; max-width: 420px; display: grid; gap: 6px; align-content: start; }
+  fieldset { border: 1px solid #3a3050; border-radius: 6px; margin: 0; padding: 6px 8px; display: grid; gap: 4px; }
+  legend { color: #b9a6ff; padding: 0 4px; }
+  label { display: grid; grid-template-columns: 110px 1fr 46px; align-items: center; gap: 6px; }
+  label.row { grid-template-columns: 110px 1fr; }
+  select, button, input[type=number] { background: #241c30; color: inherit; border: 1px solid #4a3d66; border-radius: 4px; padding: 3px 6px; font: inherit; }
+  button { cursor: pointer; }
+  #hud { font: 12px ui-monospace, monospace; white-space: pre; background: #0b0910; border-radius: 6px; padding: 6px; min-height: 5.4em; }
+  #cam { position: fixed; right: 4px; bottom: 4px; width: 90px; opacity: .85; border-radius: 4px; }
+  #photo { max-width: 120px; border-radius: 4px; display: none; }
+</style>
+</head>
+<body>
+<div id="stage"><canvas id="out"></canvas></div>
+<div id="panel">
+  <div id="hud">starting...</div>
+  <fieldset><legend>Source</legend>
+    <label class="row">Camera <select id="cam-mode"><option value="pattern">test pattern</option><option value="fake">fake camera (getUserMedia)</option><option value="real">real camera (front)</option><option value="realback">real camera (back)</option></select></label>
+    <label class="row">Mirror <input type="checkbox" id="mirror"></label>
+  </fieldset>
+  <fieldset><legend>Frame</legend>
+    <label class="row">Frame <select id="frame"><option value="">none (camera only)</option><option>dollhouse</option><option>birdhouse</option><option>mason_jar</option><option>cardboard_box</option></select></label>
+    <label class="row">Material <select id="mat"></select></label>
+    <label class="row">Reveal <button id="reveal">reveal()</button></label>
+  </fieldset>
+  <fieldset><legend>Look / Tempo</legend>
+    <label class="row">Preset <select id="preset"></select></label>
+    <label>Intensity <input type="range" id="intensity" min="0" max="1" step="0.01" value="1"><output></output></label>
+    <label>Grain <input type="range" id="grain" min="0" max="3" step="0.05"><output></output></label>
+    <label class="row">B&amp;W <input type="checkbox" id="bw"></label>
+    <label class="row">Raw (bypass) <input type="checkbox" id="bypass"></label>
+    <label class="row">Tempo <select id="tempo"></select></label>
+    <label class="row">Anticipation <input type="checkbox" id="anticipate" checked></label>
+  </fieldset>
+  <fieldset><legend>Pose (deg)</legend>
+    <label>Yaw <input type="range" id="yaw" min="-30" max="30" step="0.5" value="0"><output></output></label>
+    <label>Pitch <input type="range" id="pitch" min="-30" max="30" step="0.5" value="0"><output></output></label>
+    <label class="row">Pose on <input type="checkbox" id="poseOn"></label>
+    <label class="row">Recenter <button id="recenter">recenter()</button></label>
+  </fieldset>
+  <fieldset><legend>Frame tune / depth</legend>
+    <label>Outer blur <input type="range" data-tune="outerBlur" min="0" max="1" step="0.01" value="0.75"><output></output></label>
+    <label>Edge blur <input type="range" data-tune="edgeBlur" min="0" max="1" step="0.01" value="0.2"><output></output></label>
+    <label>Hue <input type="range" data-tune="hue" min="-180" max="180" step="1" value="0"><output></output></label>
+    <label>Saturation <input type="range" data-tune="sat" min="0" max="2" step="0.01" value="1"><output></output></label>
+    <label>Lightness <input type="range" data-tune="light" min="-0.5" max="0.5" step="0.01" value="0"><output></output></label>
+    <label>Move <input type="range" data-tune="move" min="0" max="1.5" step="0.01" value="1"><output></output></label>
+    <label>Cam start <input type="range" data-depth="camStart" min="1" max="1.8" step="0.01" value="1.45"><output></output></label>
+    <label>Wall depth <input type="range" data-depth="wallDepth" min="0" max="0.15" step="0.005" value="0.07"><output></output></label>
+  </fieldset>
+  <fieldset><legend>Quality / output</legend>
+    <label class="row">Quality <select id="quality"><option>high</option><option>balanced</option><option>low</option></select></label>
+    <label class="row">Adaptive <input type="checkbox" id="adaptive" checked></label>
+    <label class="row">Photo <button id="photo-btn">photo()</button></label>
+    <img id="photo" alt="photo result">
+  </fieldset>
+</div>
+<video id="cam" playsinline muted autoplay hidden></video>
+<script type="module">
+import {createRenderer} from '../render.mjs';
+const $ = id => document.getElementById(id);
+const q = new URLSearchParams(location.search);
+const r = await createRenderer($('out'), {base: new URL('../', location.href).href, effects: new URL('../effects.v1.json', location.href).href});
+window.__r = r;
+const fx = await (await fetch('../effects.v1.json')).json();
+
+for (const n of Object.keys(fx.look.presets)) $('preset').add(new Option(n));
+$('preset').value = fx.look.default;
+for (const n of Object.keys(fx.tempo.modes)) $('tempo').add(new Option(n));
+$('tempo').add(new Option('(from look cadence)', ''), 0); $('tempo').value = '';
+const fillMat = () => { const id = $('frame').value; $('mat').innerHTML = ''; const n = id ? fx.material.palettes[id].length : 1; for (let i = 0; i < n; i++) $('mat').add(new Option(i ? `${i}/${n - 1}` : 'Original', i)); };
+fillMat();
+
+const out = el => { const o = el.parentElement.querySelector('output'); if (o) o.textContent = el.value; };
+for (const el of document.querySelectorAll('input[type=range]')) { out(el); el.addEventListener('input', () => out(el)); }
+
+let stream = null;
+async function setCam(mode) {
+  if (stream) { stream.getTracks().forEach(t => t.stop()); stream = null; }
+  const v = $('cam');
+  if (mode === 'pattern') { v.hidden = true; r.setSource(null); r.setMirror(false); return; }
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({video: {facingMode: mode === 'realback' ? 'environment' : 'user', width: {ideal: 1280}, height: {ideal: 720}}, audio: false});
+    v.srcObject = stream; v.hidden = false; await v.play(); r.setSource(v); r.setMirror(mode === 'real');
+    $('mirror').checked = mode === 'real';
+  } catch (e) { console.error('camera', e); $('hud').textContent = 'camera failed: ' + e.message; $('cam-mode').value = 'pattern'; r.setSource(null); }
+}
+$('cam-mode').onchange = e => setCam(e.target.value);
+$('mirror').onchange = e => r.setMirror(e.target.checked);
+$('frame').onchange = e => { fillMat(); r.setFrame(e.target.value || null); };
+$('mat').onchange = e => r.setMaterialColor(Number(e.target.value));
+$('reveal').onclick = () => r.reveal();
+const look = () => r.setLook({preset: $('preset').value, intensity: Number($('intensity').value), bw: $('bw').checked});
+$('preset').onchange = () => { look(); r.setLook({grain: Number($('grain').value)}); };
+$('intensity').oninput = look; $('bw').onchange = look;
+$('grain').oninput = () => r.setLook({grain: Number($('grain').value)});
+$('bypass').onchange = e => r.setBypass(e.target.checked);
+$('tempo').onchange = e => { if (e.target.value) r.setTempo(e.target.value); else { r.tempoMode = null; r.needsRender = true; } };
+$('anticipate').onchange = e => r.setAnticipation(e.target.checked);
+const pose = () => r.setPose($('poseOn').checked ? {yaw: Number($('yaw').value) * Math.PI / 180, pitch: Number($('pitch').value) * Math.PI / 180, roll: 0} : null);
+for (const id of ['yaw', 'pitch', 'poseOn']) $(id).addEventListener('input', pose);
+$('recenter').onclick = () => r.recenter();
+for (const el of document.querySelectorAll('[data-tune]')) el.oninput = () => r.setFrameTune({[el.dataset.tune]: Number(el.value)});
+for (const el of document.querySelectorAll('[data-depth]')) el.oninput = () => r.setDepth({[el.dataset.depth]: Number(el.value)});
+$('quality').onchange = e => r.setQuality(e.target.value);
+$('adaptive').onchange = e => { r.debug.adaptive = e.target.checked; };
+$('photo-btn').onclick = async () => { const b = await r.photo(); const i = $('photo'); i.src = URL.createObjectURL(b); i.style.display = 'block'; $('hud').dataset.photo = `${b.size}B ${b.type}`; };
+
+// URL presets for scripted runs: ?frame=dollhouse&tempo=Extreme%208%20Live&reveal=1&quality=balanced&adaptive=0&cam=fake
+if (q.get('adaptive') === '0') { $('adaptive').checked = false; r.debug.adaptive = false; }
+if (q.get('quality')) { $('quality').value = q.get('quality'); r.setQuality(q.get('quality')); }
+if (q.get('cam') && q.get('cam') !== 'pattern') { $('cam-mode').value = q.get('cam'); await setCam(q.get('cam')); }
+if (q.get('preset')) { $('preset').value = q.get('preset'); look(); }
+if (q.get('tempo')) { $('tempo').value = q.get('tempo'); r.setTempo(q.get('tempo')); }
+if (q.get('frame')) { $('frame').value = q.get('frame'); fillMat(); r.setFrame(q.get('frame')); }
+if (q.get('reveal') === '1') r.reveal();
+window.__ready = true;   // after the URL presets, so scripted runs never race the setup
+
+function tick(t) {
+  try { r.frame(t); } catch (e) { console.error('frame() threw', e); }
+  const s = r.stats();
+  $('hud').textContent = `${s.quality} ${s.w}x${s.h}  fps ${s.fps.toFixed(1)}  unique ${s.uniqueFps.toFixed(1)}  ms ${s.ms.toFixed(1)}\nreveal ${s.reveal}  tempo ${s.tempo ?? '-'}  held ${s.held.toFixed(1)}/s  misses ${s.misses}` + ($('hud').dataset.photo ? `\nphoto ${$('hud').dataset.photo}` : '');
+  requestAnimationFrame(tick);
+}
+if (q.get('manual') !== '1') requestAnimationFrame(tick);   // manual=1: the test drives r.frame() itself
+</script>
+</body>
+</html>
