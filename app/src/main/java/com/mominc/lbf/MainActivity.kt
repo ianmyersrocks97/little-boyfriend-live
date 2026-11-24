@@ -66,6 +66,12 @@ class MainActivity : Activity(), ConnectChecker {
   private val main = Handler(Looper.getMainLooper())
   private val prefs by lazy { getSharedPreferences("lbf", MODE_PRIVATE) }
   private val filter = MiniatureFilter()
+  private val finish = FinishFilter()
+  private val repo by lazy { AlbumRepository(this) }
+  private val export by lazy { PlaybackExportWorker(this, repo) }
+  private var photo: PhotoCaptureController? = null
+  private lateinit var gallery: GalleryOverlay
+  private lateinit var speedBtn: Button
   private var stream: GenericStream? = null
   private lateinit var surface: SurfaceView
   private lateinit var guides: GuideView
@@ -104,10 +110,13 @@ class MainActivity : Activity(), ConnectChecker {
   private var thermal = PowerManager.THERMAL_STATUS_NONE
   private var clean = false
   private var backCb: Any? = null
+  private var galBack: Any? = null
 
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
     presetName = prefs.getString("preset", Look.DEFAULT)!!
+    // v0.2.0 stored the 15 Hz look as "Little Boyfriend"; it is now "Classic" (unless the user saved a custom preset by that name).
+    if (presetName == Look.LEGACY_DEFAULT && !allPresets().containsKey(presetName)) presetName = Look.CLASSIC
     values = allPresets()[presetName]?.copyOf() ?: Look.BUILT_IN[Look.DEFAULT]!!.copyOf().also { presetName = Look.DEFAULT }
     intensity = prefs.getFloat("intensity", 1f)
     profileIdx = prefs.getInt("profile", 1).coerceIn(0, profiles.lastIndex)
@@ -117,6 +126,8 @@ class MainActivity : Activity(), ConnectChecker {
     voiceSemi = VoiceMath.snap(prefs.getFloat("voiceSemi", VoiceMath.SEMI_DEFAULT), VoiceMath.SEMI_MIN, VoiceMath.SEMI_MAX)
     buildUi()
     pushLook()
+    Thread { runCatching { repo.resumeRename() } }.start()
+    export.recover(getExternalFilesDir("rec")!!.apply { mkdirs() })
     val need = arrayOf(Manifest.permission.CAMERA, Manifest.permission.RECORD_AUDIO)
     if (need.all { checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED }) setupStream()
     else requestPermissions(need, 1)
@@ -136,7 +147,9 @@ class MainActivity : Activity(), ConnectChecker {
     s.getGlInterface().forceOrientation(OrientationForced.PORTRAIT)
     stream = s
     if (!prepare()) return
-    s.getGlInterface().setFilter(filter)
+    s.getGlInterface().setFilter(filter)      // stage 1: held pose (blur)
+    s.getGlInterface().addFilter(finish)      // stage 2: output-cadence grade + grain
+    photo = PhotoCaptureController({ cb -> s.getGlInterface().takePhoto(cb) }, filter, finish, repo)
     // Miniature Voice: on the existing mic PCM, before AAC → reaches MP4 and RTMP. No second mic.
     val chain = VoiceChain(48000, runCatching { NativeTransposer.forVoice(48000, 32768) }.getOrNull())
     (s.audioSource as? MicrophoneSource)?.setAudioEffect(chain)
@@ -191,7 +204,14 @@ class MainActivity : Activity(), ConnectChecker {
     if (s.isRecording) {
       s.stopRecord()
       recBtn.text = "● REC"
-      recFile?.let { f -> Thread { saveToGallery(f) }.start() }
+      val speed = values[Look.idx("speed")]
+      recFile?.let { f ->
+        export.enqueue(f, speed, profiles[profileIdx].bitrate) { r ->
+          toast(r.message)
+          if (::gallery.isInitialized && gallery.isOpen) gallery.reload()
+        }
+        if (speed != 1f) toast("Saving ${SpeedMap.label(speed)} version…")
+      }
       recFile = null
       return
     }
@@ -202,24 +222,28 @@ class MainActivity : Activity(), ConnectChecker {
     s.startRecord(f.absolutePath) { }
   }
 
-  /** Move the finished MP4 into Movies/LittleBoyfriend via MediaStore (no storage permission). */
-  private fun saveToGallery(f: File) {
-    val msg = try {
-      val cv = ContentValues().apply {
-        put(MediaStore.Video.Media.DISPLAY_NAME, f.name)
-        put(MediaStore.Video.Media.MIME_TYPE, "video/mp4")
-        put(MediaStore.Video.Media.RELATIVE_PATH, "Movies/LittleBoyfriend")
-        put(MediaStore.Video.Media.IS_PENDING, 1)
-      }
-      val uri = contentResolver.insert(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, cv) ?: error("MediaStore refused")
-      contentResolver.openOutputStream(uri)!!.use { out -> f.inputStream().use { it.copyTo(out) } }
-      contentResolver.update(uri, ContentValues().apply { put(MediaStore.Video.Media.IS_PENDING, 0) }, null, null)
-      f.delete()
-      "Saved to Movies/LittleBoyfriend"
-    } catch (e: Exception) {
-      "Couldn't save to gallery (${e.javaClass.simpleName}); clip kept in app storage"
-    }
-    main.post { toast(msg) }
+  private fun takePhoto() {
+    val p = photo ?: return toast("Camera not ready")
+    p.capture { r -> toast(r.message); if (r.ok && gallery.isOpen) gallery.reload() }
+  }
+
+  private fun openGallery() {
+    val s = stream
+    if (s != null && (s.isRecording || s.isStreaming || net == Net.RECONNECTING)) return toast("Gallery opens after you stop recording/streaming")
+    gallery.show()
+  }
+
+  private fun cycleSpeed() {
+    val i = Look.idx("speed")
+    val cur = values[i]
+    val next = Look.SPEEDS.firstOrNull { it > cur + 1e-3f } ?: Look.SPEEDS.first()
+    values = values.copyOf().also { it[i] = next }
+    pushLook()
+  }
+
+  override fun onActivityResult(requestCode: Int, resultCode: Int, data: android.content.Intent?) {
+    super.onActivityResult(requestCode, resultCode, data)
+    if (::gallery.isInitialized) gallery.onActivityResult(requestCode, resultCode)
   }
 
   // ------------------------------------------------------------------ live
@@ -287,10 +311,12 @@ class MainActivity : Activity(), ConnectChecker {
   // ------------------------------------------------------------------ look
 
   private fun pushLook() {
-    filter.params = Look.effective(values, intensity)
+    val eff = Look.effective(values, intensity)
+    filter.params = eff; finish.params = eff
     guides.invalidate()
     presetBtn.text = presetName
     if (::motionBtn.isInitialized) motionBtn.text = motionLabel()
+    if (::speedBtn.isInitialized) speedBtn.text = "Saved ${SpeedMap.label(values[Look.idx("speed")])}"
   }
 
   private fun motionLabel(): String {
@@ -358,19 +384,34 @@ class MainActivity : Activity(), ConnectChecker {
     bottom.addView(HorizontalScrollView(this).apply { addView(tabs) })
 
     val actions = row()
-    abBtn = btn("A/B: FX") { filter.bypass = !filter.bypass; abBtn.text = if (filter.bypass) "A/B: RAW" else "A/B: FX" }
+    abBtn = btn("A/B: FX") { filter.bypass = !filter.bypass; finish.bypass = filter.bypass; abBtn.text = if (filter.bypass) "A/B: RAW" else "A/B: FX" }
     presetBtn = btn(presetName) { pickPreset() }
     recBtn = btn("● REC") { toggleRecord() }
     liveBtn = btn("◉ LIVE") { toggleLive() }
     motionBtn = btn(motionLabel()) { filter.motionBypass = !filter.motionBypass; pushLook(); if (currentTab == "Motion") showTab("Motion") }
     voiceBtn = btn("Voice: off") { voiceOn = !voiceOn; pushVoice(); if (currentTab == "Voice") showTab("Voice") }
     actions.addView(abBtn); actions.addView(motionBtn); actions.addView(voiceBtn); actions.addView(presetBtn); actions.addView(recBtn); actions.addView(liveBtn)
+    actions.addView(btn("📷 Photo") { takePhoto() })
+    speedBtn = btn("Saved 1x") { cycleSpeed() }
+    actions.addView(speedBtn)
+    actions.addView(btn("Gallery") { openGallery() })
     actions.addView(btn("⟲ Cam") { cam?.switchCamera() })
     actions.addView(btn("Guides") { guides.show = !guides.show; guides.invalidate() })
     actions.addView(btn("Clean") { setClean(true) })
     bottom.addView(HorizontalScrollView(this).apply { addView(actions) })
     root.addView(bottom, FrameLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT, Gravity.BOTTOM))
 
+    gallery = GalleryOverlay(this, repo) { stream?.let { !it.isRecording && !it.isStreaming } != false && !export.busy }
+    root.addView(gallery, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
+    gallery.onVisibility = { open ->
+      // targetSdk 37 + enableOnBackInvokedCallback: onBackPressed is not called, so register a callback while the gallery is open.
+      if (Build.VERSION.SDK_INT >= 33) {
+        if (open && galBack == null) {
+          val cb = OnBackInvokedCallback { gallery.onBack() }
+          onBackInvokedDispatcher.registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT + 1, cb); galBack = cb
+        } else if (!open) (galBack as? OnBackInvokedCallback)?.let { onBackInvokedDispatcher.unregisterOnBackInvokedCallback(it); galBack = null }
+      }
+    }
     chrome = listOf(status, bottom)
     root.setOnApplyWindowInsetsListener { v, insets ->
       val bars = insets.getInsets(android.view.WindowInsets.Type.systemBars() or android.view.WindowInsets.Type.displayCutout())
@@ -387,7 +428,7 @@ class MainActivity : Activity(), ConnectChecker {
       "Look" -> {
         panel.addView(slider("Intensity (0 = bypass)", 0f, 1f, intensity) { intensity = it; prefs.edit().putFloat("intensity", it).apply(); pushLook() })
         Look.PARAMS.forEachIndexed { i, p ->
-          if (p.key == "cadence") return@forEachIndexed // lives in the Motion tab
+          if (p.key == "cadence" || p.key == "speed") return@forEachIndexed // Motion tab / Saved-speed button
           panel.addView(slider(p.label, p.min, p.max, values[i]) { x ->
             values = values.copyOf().also { it[i] = x }; pushLook()
           })
@@ -557,7 +598,7 @@ class MainActivity : Activity(), ConnectChecker {
   }
 
   @Deprecated("pre-33 back handling")
-  override fun onBackPressed() { if (clean) setClean(false) else @Suppress("DEPRECATION") super.onBackPressed() }
+  override fun onBackPressed() { if (::gallery.isInitialized && gallery.onBack()) return; if (clean) setClean(false) else @Suppress("DEPRECATION") super.onBackPressed() }
 
   private fun onThermal(s: Int) {
     thermal = s

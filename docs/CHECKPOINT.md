@@ -1,3 +1,24 @@
+# CHECKPOINT - 2026-11-23 (v0.3.0, branch w/viewfinder-v2, engine half of Gate A + B)
+
+**Objective:** plan docs/PLAN_V2_COACH_FRAME.md Gate A + the Gate B pieces that do not need the Coach frame UI. Map: docs/IMPL_MAP_V2.md.
+**Commits:** 88267fe (stage split, colour/grain, Look schema 2, presets, version 0.3.0) and 00340f2 (photo, album, gallery, export) plus the wiring/docs commit after it.
+**APK:** dist/LittleBoyfriendLIVE-0.3.0-debug.apk (versionCode 3). Unit tests 28/28 (Look migration, album-name rules, speed timeline, 10 Hz pose hold, cadence).
+
+## Decisions
+- Look split: MiniatureFilter = held pose (blur only); FinishFilter = grade + indoor colour + grain on EVERY output tick. Future zoom/glass passes slot between/after as extra filters.
+- Look schema 2 appends 7 params (warmth, tint, vibrance, roll-off, grain, grain size, saved speed). Schema-1 JSON loads with neutral new fields. "Little Boyfriend" -> Classic (15 Hz, stored pref remapped); default for new installs = "Stronger miniature" (10 Hz, 1.5x, Low grain).
+- Photo = RootEncoder takePhoto at encoder size (real dims, not sensor), recipe read on the GL thread in the same tick; JPEG; IS_PENDING publish. Readiness hook is a plain lambda (Gate C plugs in).
+- Speed export: Media3 1.8.0 SpeedChangeEffect + FrameDropEffect(30) + SonicAudioProcessor(pitch 1). 1.8.0 has no EditedMediaItem.setSpeed, so no double retime. Master published on failure; sidecar recovery at launch.
+- Gallery: in-activity overlay, refused while recording/streaming (session never rebuilt). Back via OnBackInvokedCallback (targetSdk 37).
+
+## Not verified (no device)
+Emulator crashed on launch, so NO runtime smoke test of anything above: GL shaders, takePhoto in preview-only state (expected to work; 3 s guard if not), MediaStore rename on a real album, Transformer output duration/pitch, grain bitrate cost. Real test = Ian's Pixel 10.
+
+## Next
+1. Install on Pixel: Photo (dims shown in toast), 60 s record at 1.5x -> ~40 s, voice pitch unchanged, album rename survives restart, A/B indoor colour vs Classic.
+2. Coach-frame agent: replace temporary Photo/Saved/Gallery buttons; call controllers as-is.
+3. Gate C: ViewfinderReadiness (stub in IMPL_MAP_V2.md) + glass/zoom passes after FinishFilter order review (grain must stay last).
+
 # CHECKPOINT — 2026-11-23 (plan Rev 2)
 
 **Repo:** D:/Repos/little-boyfriend-live · package `com.mominc.littleboyfriend` · v0.1.0
