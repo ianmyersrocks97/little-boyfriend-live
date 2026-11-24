@@ -37,8 +37,8 @@ android {
     applicationId = "com.mominc.littleboyfriend"
     minSdk = 29
     targetSdk = 37
-    versionCode = 2
-    versionName = "0.2.0"
+    versionCode = 3
+    versionName = "0.3.0"
     ndk { abiFilters += listOf("arm64-v8a", "x86_64") } // Pixel + emulator
   }
   externalNativeBuild { cmake { path = file("src/main/cpp/CMakeLists.txt"); version = "3.31.6" } }
@@ -59,6 +59,10 @@ android {
 dependencies {
   // Pinned: RootEncoder 2.8.1 == git cca548ab7942ab50d34dede272d5da90d46c6b67 (Apache-2.0)
   implementation("com.github.pedroSG94.RootEncoder:library:2.8.1")
+  // Media3 Transformer: post-record speed export (pitch-preserving). Pinned together.
+  implementation("androidx.media3:media3-transformer:1.8.0")
+  implementation("androidx.media3:media3-effect:1.8.0")
+  implementation("androidx.media3:media3-common:1.8.0")
   testImplementation("junit:junit:4.13.2")
   testImplementation("org.json:json:20231013") // real org.json for JVM unit tests (android.jar stubs it)
 }

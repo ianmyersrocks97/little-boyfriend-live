@@ -9,12 +9,13 @@ import java.nio.ByteOrder
 import kotlin.math.max
 
 /**
- * Tilt-shift miniature look as ONE RootEncoder filter, so preview, recording and stream
- * all receive the identical frame (filters run once on RootEncoder's GL thread).
+ * STAGE 1 of the look (held live-texture stage; plan v2 §3): tilt-shift blur only.
+ * Runs on RootEncoder's GL thread, followed by [FinishFilter] (stage 2) which runs on EVERY output tick.
  *
  * Passes: 4-level blur pyramid (1/2..1/16 res, separable 9-tap Gaussian each, cumulative)
- * -> composite (band mask, pyramid interpolation, unsharp, colour) into our output FBO.
- * Toy cadence = skip rendering: the output FBO keeps the last image, encoder keeps 30 fps PTS.
+ * -> composite (band mask, pyramid interpolation, unsharp) into our output FBO.
+ * Pose hold = skip rendering: the output FBO keeps the last pose, so only THIS stage is held;
+ * grade, grain (and later zoom/glass) keep moving at output cadence in later stages.
  * Shaders work display-referred (no linearisation); documented in docs/DECISIONS.md.
  */
 class MiniatureFilter : BaseFilterRender() {
@@ -27,6 +28,9 @@ class MiniatureFilter : BaseFilterRender() {
   @Volatile var motionBypass = false
   /** Last full render CPU-submit time, ms (rough; GPU timer queries are a later step). */
   @Volatile var renderMs = 0f
+    private set
+  /** Id of the camera pose currently held in the output texture (increments on each accepted pose). GL-thread write. */
+  @Volatile var frameId = 0L
     private set
   /** Per-second diagnostics, published from the GL thread. */
   @Volatile var stats = Stats(0f, 0f, 0f, 0L)
@@ -96,9 +100,10 @@ class MiniatureFilter : BaseFilterRender() {
     // Hold = don't touch our output texture; encoder still gets a frame with a fresh PTS this tick.
     if (!fresh) return
     needsRender = false
+    frameId++
 
     val out = getRenderHandler().fboId[0]
-    if (bypass || Look.isNeutral(p)) {
+    if (bypass || Look.isBlurNeutral(p)) {
       pass(copy, out, width, height) { bindTex(copy, "uTex", 0, previousTexId) }
     } else {
       var src = previousTexId
@@ -127,10 +132,6 @@ class MiniatureFilter : BaseFilterRender() {
         glUniform1f(c.u("uRadiusPx"), p[Look.idx("radius")] * width / 1080f)
         glUniform1f(c.u("uAngle"), Math.toRadians(p[Look.idx("angle")].toDouble()).toFloat())
         glUniform1f(c.u("uAspect"), width.toFloat() / height)
-        glUniform1f(c.u("uSat"), p[Look.idx("saturation")])
-        glUniform1f(c.u("uCon"), p[Look.idx("contrast")])
-        glUniform1f(c.u("uGamma"), p[Look.idx("gamma")])
-        glUniform1f(c.u("uExpo"), p[Look.idx("exposure")])
         glUniform1f(c.u("uSharp"), p[Look.idx("sharpness")])
       }
     }
@@ -218,7 +219,7 @@ void main() {
 precision highp float;
 uniform sampler2D s0; uniform sampler2D s1; uniform sampler2D s2; uniform sampler2D s3; uniform sampler2D s4;
 uniform float uFocusY, uWidth, uFeather, uTop, uBottom, uRadiusPx, uAngle, uAspect;
-uniform float uSat, uCon, uGamma, uExpo, uSharp;
+uniform float uSharp;
 varying vec2 v;
 void main() {
   vec2 uv = vec2(v.x, 1.0 - v.y);
@@ -239,11 +240,6 @@ void main() {
   else if (f < 3.0) c = mix(texture2D(s2, v).rgb, texture2D(s3, v).rgb, f - 2.0);
   else c = mix(texture2D(s3, v).rgb, texture2D(s4, v).rgb, f - 3.0);
 
-  c *= exp2(uExpo);
-  c = (c - 0.5) * uCon + 0.5;
-  float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
-  c = mix(vec3(l), c, uSat);
-  c = pow(clamp(c, 0.0, 1.0), vec3(1.0 / uGamma));
   gl_FragColor = vec4(c, 1.0);
 }
 """
