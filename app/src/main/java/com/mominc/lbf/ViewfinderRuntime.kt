@@ -1,0 +1,94 @@
+package com.mominc.lbf
+
+import android.content.Context
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
+
+/**
+ * Glue: samples stability + GL acks at 10 Hz into the [ViewfinderCoordinator], turns its scene requests into [SceneSource] jobs, and
+ * hands finished surrounds to [GlassFilter]. Main thread. Start/stop with the activity (stop frosts and resets readiness).
+ */
+class ViewfinderRuntime(
+  ctx: Context,
+  val glass: GlassFilter,
+  private val source: SceneSource,
+  cfg: VConfig,
+  var style: SceneStyle,
+) : ViewfinderHost {
+  private val main = Handler(Looper.getMainLooper())
+  val stability = StabilityAnalyzer(ctx)
+  val coord = ViewfinderCoordinator(cfg, this)
+  private var job: Cancelable? = null
+  private var running = false
+  var bypass = false
+    private set
+  private var pendingCfg: VConfig? = null
+
+  init { glass.coordinator = coord; glass.onSample = stability::onSample }
+
+  private fun now() = SystemClock.elapsedRealtime()
+
+  private val loop = object : Runnable {
+    override fun run() {
+      if (!running) return
+      if (!bypass) coord.update(now(), Signals(glass.frames > 2, stability.motion, stability.alignment, glass.uploadedRev, glass.compositeRev, glass.failedRev))
+      main.postDelayed(this, 100)
+    }
+  }
+
+  fun start() { if (running) return; running = true; stability.start(); main.post(loop) }
+
+  /** Pause/background: frost, drop readiness, cancel the scene job. */
+  fun stop() {
+    running = false; main.removeCallbacks(loop); stability.stop(); stability.clearReference()
+    job?.cancel(); job = null
+    coord.reset(now())
+  }
+
+  override fun requestScene(rev: Long, local: Boolean) {
+    job?.cancel()
+    stability.captureReference()
+    job = source.prepare(SceneRequest(rev, style, coord.cfg.scale), local) { res ->
+      when (res) {
+        is SceneResult.Ready -> {
+          val ok = res.asset.validate()
+          if (ok) glass.offerScene(res.asset) else res.asset.bitmap.recycle()
+          coord.onSceneResult(rev, true, ok, now(), if (ok) null else "Scene failed validation")
+        }
+        is SceneResult.Failed -> coord.onSceneResult(rev, false, false, now(), res.reason)
+      }
+    }
+  }
+
+  override fun cancelScene(rev: Long) { job?.cancel(); job = null }
+
+  /** Normal-camera bypass (outside the default viewfinder experience). Turning it off starts a fresh scan. */
+  fun setBypass(on: Boolean) {
+    bypass = on; glass.bypass = on
+    if (!on) coord.reset(now())
+  }
+
+  /** Debounced: slider drags must not rebuild a scene on every tick. */
+  fun setConfig(cfg: VConfig, newStyle: SceneStyle) {
+    val styleChanged = newStyle != style
+    style = newStyle
+    pendingCfg = cfg
+    main.removeCallbacks(applyCfg)
+    if (styleChanged) { applyCfg.force = true }
+    main.postDelayed(applyCfg, 500)
+  }
+
+  private val applyCfg = object : Runnable {
+    var force = false
+    override fun run() { pendingCfg?.let { coord.configChanged(now(), it, force) }; pendingCfg = null; force = false }
+  }
+
+  /** User asked to rescan now. */
+  fun rescan() { coord.configChanged(now(), coord.cfg, force = true); if (coord.state == VState.FALLBACK) coord.retry(now()) }
+
+  fun photoNotReadyReason(): String? = if (bypass) null else coord.photoNotReadyReason()
+  fun statusText(): String = if (bypass) "Normal camera (viewfinder bypass)" else coord.statusText()
+  fun debug(): String = "state ${coord.state} rev ${coord.sceneRevision} · motion ${"%.2f".format(stability.motion)} · align ${"%.2f".format(stability.alignment)} · " +
+    "gl frames ${glass.frames} up ${glass.uploadedRev} comp ${glass.compositeRev}"
+}

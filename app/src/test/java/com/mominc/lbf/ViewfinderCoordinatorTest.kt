@@ -41,6 +41,12 @@ class ViewfinderCoordinatorTest {
     surface = true; step(); assertEquals(VState.SETTLING, c.state)
   }
 
+  @Test fun surfaceLossResetsReadinessAndRejectsOldScene() {
+    toFocused(); val rev = c.sceneRevision
+    surface = false; step(); assertEquals(VState.SCANNING, c.state); assertTrue(c.sceneRevision > rev)
+    surface = true; c.onSceneResult(rev, true, true, t); assertEquals(VState.SCANNING, c.state)
+  }
+
   @Test fun happyPathReachesFocusedOnlyThroughEveryState() {
     val seen = ArrayList<VState>()
     fun note() { if (seen.lastOrNull() != c.state) seen += c.state }
@@ -181,5 +187,25 @@ class ViewfinderCoordinatorTest {
     val re = Timeline(reacqStartMs = 0, reacqMs = 200, reacqFromScale = 0.6f, reacqFromDefocus = 0f)
     assertEquals(Optics(1f, 1f), RevealMath.sample(Snap(VState.REACQUIRING, 1, re), 200))
     assertTrue(abs(RevealMath.sample(Snap(VState.REACQUIRING, 1, re), 0).defocus) < 1e-6f)
+  }
+}
+
+class FrameDiffTest {
+  private val w = 24; private val h = 42
+  private fun grid(f: (Int, Int) -> Int) = ByteArray(w * h) { f(it % w, it / w).toByte() }
+
+  @Test fun movingSubjectInCentreScoresFarBelowEdgeMotion() {
+    val base = grid { x, y -> (x * 7 + y * 3) % 200 }
+    val centre = grid { x, y -> if (FrameDiff.weight(x, y, w, h) < 1f) 255 - (x * 7 + y * 3) % 200 else (x * 7 + y * 3) % 200 }
+    val edge = grid { x, y -> if (FrameDiff.weight(x, y, w, h) >= 1f && x < 6) 255 - (x * 7 + y * 3) % 200 else (x * 7 + y * 3) % 200 }
+    val sc = FrameDiff.score(base, centre, w, h); val se = FrameDiff.score(base, edge, w, h)
+    assertTrue("centre $sc edge $se", se > sc * 3)
+    assertTrue(sc < StabilityAnalyzer.BG_THR * 3)
+  }
+
+  @Test fun uniformBrightnessShiftIsNotMotion() {
+    val a = grid { x, y -> (x * 7 + y * 3) % 150 }
+    val b = grid { x, y -> (x * 7 + y * 3) % 150 + 40 }
+    assertEquals(0f, FrameDiff.score(a, b, w, h), 1e-3f)
   }
 }

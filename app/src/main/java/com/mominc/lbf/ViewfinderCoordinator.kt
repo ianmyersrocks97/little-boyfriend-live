@@ -144,6 +144,8 @@ class ViewfinderCoordinator(var cfg: VConfig = VConfig(), private val host: View
   /** Call ~10 Hz from the main thread. */
   fun update(now: Long, sig: Signals) {
     trackMotion(now, sig.motion)
+    // Surface/context lost (pause, recreation): old texture handles are invalid, readiness is re-earned from scratch.
+    if (!sig.surfaceReady && state != VState.SCANNING) { reset(now); return }
     val disturbed = (moving && movingSince >= 0 && now - movingSince >= cfg.moveDebounceMs) || sig.alignment > cfg.alignBudget
     when (state) {
       VState.SCANNING -> if (sig.surfaceReady && now >= cooldownUntil && !moving) enter(VState.SETTLING, now)
@@ -182,13 +184,20 @@ class ViewfinderCoordinator(var cfg: VConfig = VConfig(), private val host: View
     enter(VState.VALIDATING, now)
   }
 
+  /** Camera surface gone or app paused: drop everything, frosted Scanning with a fresh revision. */
+  fun reset(now: Long) {
+    bumpRev(); retries = 0; usedFallback = false; cooldownUntil = now + cfg.cooldownMs
+    enter(VState.SCANNING, now)
+  }
+
   /** User retry from FALLBACK (or any state): back to Scanning with a fresh revision. */
   fun retry(now: Long) { if (state == VState.FALLBACK) { bumpRev(); retries = 0; usedFallback = false; enter(VState.SCANNING, now) } }
 
-  /** Scene style / final scale / reveal time changed: whatever is on screen is stale. */
-  fun configChanged(now: Long, newCfg: VConfig) {
+  /** Config changed. A different final scale (or [force], e.g. new scene style) makes whatever is on screen stale; timing-only changes just apply. */
+  fun configChanged(now: Long, newCfg: VConfig, force: Boolean = false) {
+    val stale = force || newCfg.scale != cfg.scale
     cfg = newCfg
-    if (state == VState.PREPARING || state == VState.VALIDATING || state == VState.REVEALING || state == VState.FOCUSED || state == VState.FALLBACK) invalidate(now)
+    if (stale && state != VState.SCANNING && state != VState.SETTLING && state != VState.REACQUIRING) invalidate(now)
   }
 
   /** Photo is only for a validated, revealed scene. */

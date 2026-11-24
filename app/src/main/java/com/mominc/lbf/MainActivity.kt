@@ -67,6 +67,13 @@ class MainActivity : Activity(), ConnectChecker {
   private val prefs by lazy { getSharedPreferences("lbf", MODE_PRIVATE) }
   private val filter = MiniatureFilter()
   private val finish = FinishFilter()
+  private val glass = GlassFilter()
+  private var sceneStyle = SceneStyle.CARDBOARD
+  private var revealSec = 8f
+  private var stabSec = 2f
+  private var sceneScale = 0.60f
+  private val vf by lazy { ViewfinderRuntime(this, glass, ProceduralSceneSource(), vfConfig(), sceneStyle) }
+  private lateinit var frost: View
   private val repo by lazy { AlbumRepository(this) }
   private val export by lazy { PlaybackExportWorker(this, repo) }
   private var photo: PhotoCaptureController? = null
@@ -126,6 +133,8 @@ class MainActivity : Activity(), ConnectChecker {
     profileIdx = prefs.getInt("profile", 1).coerceIn(0, profiles.lastIndex)
     frameIdx = FramePalette.clamp(prefs.getInt("frameIdx", 0))
     stripMode = runCatching { StripMode.valueOf(prefs.getString("stripMode", null) ?: "") }.getOrDefault(StripMode.COACH)
+    sceneStyle = runCatching { SceneStyle.valueOf(prefs.getString("sceneStyle", null) ?: "") }.getOrDefault(SceneStyle.CARDBOARD)
+    revealSec = prefs.getFloat("revealSec", 8f); stabSec = prefs.getFloat("stabSec", 2f); sceneScale = prefs.getFloat("sceneScale", 0.60f)
     voiceOn = prefs.getBoolean("voiceOn", false)
     voiceSpeech = prefs.getBoolean("voiceSpeech", false)
     voiceOct = VoiceMath.snap(prefs.getFloat("voiceOct", VoiceMath.OCT_DEFAULT), VoiceMath.OCT_MIN, VoiceMath.OCT_MAX)
@@ -154,8 +163,9 @@ class MainActivity : Activity(), ConnectChecker {
     stream = s
     if (!prepare()) return
     s.getGlInterface().setFilter(filter)      // stage 1: held pose (blur)
-    s.getGlInterface().addFilter(finish)      // stage 2: output-cadence grade + grain
-    photo = PhotoCaptureController({ cb -> s.getGlInterface().takePhoto(cb) }, filter, finish, repo)
+    s.getGlInterface().addFilter(glass)       // stage 1.5: scene composition, zoom, curved glass, frosted defocus (output cadence)
+    s.getGlInterface().addFilter(finish)      // stage 2: output-cadence grade + grain (always last)
+    photo = PhotoCaptureController({ cb -> s.getGlInterface().takePhoto(cb) }, filter, finish, repo, readiness = { vf.photoNotReadyReason() })
     // Miniature Voice: on the existing mic PCM, before AAC → reaches MP4 and RTMP. No second mic.
     val chain = VoiceChain(48000, runCatching { NativeTransposer.forVoice(48000, 32768) }.getOrNull())
     (s.audioSource as? MicrophoneSource)?.setAudioEffect(chain)
@@ -367,6 +377,12 @@ class MainActivity : Activity(), ConnectChecker {
     surface = SurfaceView(this)
     guides = GuideView(this)
     frameUi.window.addView(surface, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
+    // Opaque frosted placeholder until the compositor produces its first (already frosted) frame: no sharp or black flash on cold start.
+    frost = View(this).apply {
+      background = android.graphics.drawable.GradientDrawable(android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(0xFF3B3441.toInt(), 0xFF57495A.toInt(), 0xFF3B3441.toInt()))
+      importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+    }
+    frameUi.window.addView(frost, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
     frameUi.window.addView(guides, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
     status = TextView(this).apply {
       setTextColor(Color.WHITE); textSize = 10f; setBackgroundColor(0x66000000); setPadding(dp(8), dp(3), dp(8), dp(3))
@@ -436,6 +452,9 @@ class MainActivity : Activity(), ConnectChecker {
   }
 
   private fun applyFrame() = frameUi.setLook(frameIdx, stripMode)
+
+  private fun vfConfig() = VConfig(stabilityMs = (stabSec * 1000).toLong(), revealMs = (revealSec * 1000).toLong(), finalScale = sceneScale)
+  private fun applyVf() = vf.setConfig(vfConfig(), sceneStyle)
 
   /** Secondary panel. Opening it never touches the camera session. */
   private fun setSheet(open: Boolean) {
@@ -528,6 +547,23 @@ class MainActivity : Activity(), ConnectChecker {
           }.start()
         })
         if (voiceTestResult.isNotEmpty()) panel.addView(label(voiceTestResult))
+      }
+      "Scene" -> {
+        panel.addView(toggle("Normal camera (bypass viewfinder, no frosted reveal)", vf.bypass) { vf.setBypass(it); if (it) toast("Viewfinder bypassed: photo works immediately") })
+        val sr = row()
+        SceneStyle.values().forEach { st ->
+          sr.addView(btn((if (st == sceneStyle) "✓ " else "") + st.label) {
+            sceneStyle = st; prefs.edit().putString("sceneStyle", st.name).apply(); applyVf(); showTab("Scene")
+          })
+        }
+        panel.addView(HorizontalScrollView(this).apply { addView(sr) })
+        panel.addView(slider("Reveal duration s", 3f, 12f, revealSec) { revealSec = it; prefs.edit().putFloat("revealSec", it).apply(); applyVf() })
+        panel.addView(slider("Final scene scale (live area)", 0.45f, 0.85f, sceneScale) { sceneScale = it; prefs.edit().putFloat("sceneScale", it).apply(); applyVf() })
+        panel.addView(slider("Stability window s", 1f, 5f, stabSec) { stabSec = it; prefs.edit().putFloat("stabSec", it).apply(); applyVf() })
+        panel.addView(btn("Re-scan now") { vf.rescan() })
+        panel.addView(label("Starts frosted, waits for a steady phone, prepares an offline surround, then pulls back automatically. " +
+          "Walking in front of a still phone does not restart it; moving the phone does. Photo unlocks when the scene is focused; recording is always available.\n" + vf.debug()))
+        panel.addView(btn("Refresh") { showTab("Scene") })
       }
       "Camera" -> {
         val c = cam
@@ -640,6 +676,9 @@ class MainActivity : Activity(), ConnectChecker {
 
   private fun tick() {
     val s = stream
+    if (glass.frames > 0) { if (frost.visibility == View.VISIBLE && frost.alpha == 1f) frost.animate().alpha(0f).setDuration(250).withEndAction { frost.visibility = View.GONE }.start() }
+    else if (frost.visibility != View.VISIBLE || frost.alpha != 1f) { frost.animate().cancel(); frost.alpha = 1f; frost.visibility = View.VISIBLE }
+    frameUi.setPhotoReady(vf.photoNotReadyReason() == null)
     frameUi.setRecording(s?.isRecording == true, ((SystemClock.elapsedRealtime() - recStart) / 1000).toInt())
     val rec = if (s?.isRecording == true) " ● REC ${(SystemClock.elapsedRealtime() - recStart) / 1000}s" else ""
     val live = when (net) {
@@ -652,14 +691,16 @@ class MainActivity : Activity(), ConnectChecker {
       else -> ""
     }
     val st = filter.stats
-    val vf = if (voiceOn && voice?.failed == true) " · ⛔ VOICE DSP FAILED — MUTED" else ""
-    status.text = "${profiles[profileIdx].name}$vf · out ${"%.0f".format(st.ticksPerSec)} · unique ${"%.0f".format(st.uniquePerSec)} fps${if (filter.bypass) " · RAW" else ""}$rec$live$hot"
+    val vfail = if (voiceOn && voice?.failed == true) " · ⛔ VOICE DSP FAILED — MUTED" else ""
+    val vs = vf.statusText().let { if (it.isEmpty()) "" else "$it · " }
+    status.text = "$vs${profiles[profileIdx].name}$vfail · out ${"%.0f".format(st.ticksPerSec)} · unique ${"%.0f".format(st.uniquePerSec)} fps${if (filter.bypass) " · RAW" else ""}$rec$live$hot"
     main.postDelayed(::tick, 500)
   }
 
   override fun onPause() {
     super.onPause()
     frameUi.setAnimating(false)
+    vf.stop()
     // MVP: visible-activity only. Never keep capturing in the background.
     stream?.let { if (it.isRecording) toggleRecord() }
     if (stream?.isStreaming == true || net == Net.RECONNECTING) stopLive("Stopped: app left foreground")
@@ -667,6 +708,7 @@ class MainActivity : Activity(), ConnectChecker {
 
   override fun onResume() {
     super.onResume()
+    vf.start()
     if (::frameUi.isInitialized) frameUi.setAnimating(true)
   }
 
