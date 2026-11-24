@@ -172,7 +172,7 @@ H.sheet = async (url, w, h, ids, title) => {
     x.fillStyle = '#fff'; x.fillText(id + (title && title[id] ? '  ' + title[id] : ''), cx + 6, cy + lab / 2);
     x.drawImage(toCanvas(r.read(r.run(id, w, h), w, h)), cx, cy + lab);
   });
-  return c.toDataURL('image/jpeg', 0.9);
+  return c.toDataURL('image/jpeg', 0.78);
 };
 
 H.stability = async (url, ids, w, h) => {

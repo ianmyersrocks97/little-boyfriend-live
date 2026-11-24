@@ -1,3 +1,6 @@
+#ifdef GL_FRAGMENT_PRECISION_HIGH
+precision highp float;   // screen-space tile/grid coordinates need fp32 (mediump = fp16 on most phones)
+#endif
 // Printed Comic: vivid simplified colour (4 soft bands), 2.5 ref-px dark ink, orderly 45-degree halftone dots
 // (7 ref-px pitch, analytic anti-aliased coverage from darkness) printed in the shadows, light paper tone + tooth.
 uniform sampler2D uPass1;

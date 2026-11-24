@@ -1,3 +1,6 @@
+#ifdef GL_FRAGMENT_PRECISION_HIGH
+precision highp float;   // screen-space tile/grid coordinates need fp32 (mediump = fp16 on most phones)
+#endif
 // Paper Cutout: 5 broad flat bands, a 1.5 / 3 ref-px offset shadow cast by lighter bands onto darker neighbours
 // (up-left light), subtle paper tooth, no outline. A visual overlap cue only, not segmentation.
 uniform sampler2D uPass1;

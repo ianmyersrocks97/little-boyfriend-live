@@ -1,0 +1,351 @@
+{
+ "generated": "2026-11-24T23:47:42.359Z",
+ "registryVersion": "m1",
+ "gl": {
+  "renderer1": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)",
+  "renderer2": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)",
+  "timerExt1": true,
+  "timerExt2": true,
+  "maxTex": 8192
+ },
+ "compile": {
+  "webgl1": {
+   "base_h.glsl": "ok",
+   "base_v.glsl": "ok",
+   "anime_cel.glsl": "ok",
+   "graphite_blur.glsl": "ok",
+   "graphite.glsl": "ok",
+   "soft_pixel.glsl": "ok",
+   "strong_h.glsl": "ok",
+   "strong_v.glsl": "ok",
+   "clay.glsl": "ok",
+   "felt.glsl": "ok",
+   "paper_cutout.glsl": "ok",
+   "printed_comic.glsl": "ok",
+   "gouache.glsl": "ok",
+   "crosshatch_ink.glsl": "ok",
+   "watercolor.glsl": "ok",
+   "kuwahara.glsl": "ok",
+   "kuwahara_oil.glsl": "ok"
+  },
+  "webgl2": {
+   "base_h.glsl": "ok",
+   "base_v.glsl": "ok",
+   "anime_cel.glsl": "ok",
+   "graphite_blur.glsl": "ok",
+   "graphite.glsl": "ok",
+   "soft_pixel.glsl": "ok",
+   "strong_h.glsl": "ok",
+   "strong_v.glsl": "ok",
+   "clay.glsl": "ok",
+   "felt.glsl": "ok",
+   "paper_cutout.glsl": "ok",
+   "printed_comic.glsl": "ok",
+   "gouache.glsl": "ok",
+   "crosshatch_ink.glsl": "ok",
+   "watercolor.glsl": "ok",
+   "kuwahara.glsl": "ok",
+   "kuwahara_oil.glsl": "ok"
+  }
+ },
+ "sheets": [
+  "sheet_emulator_720x1280.jpg",
+  "sheet_emulator_1080x1920.jpg",
+  "sheet_rtmp_720x1280.jpg",
+  "sheet_rtmp_1080x1920.jpg",
+  "sheet_p1_smiling_pink_shirt_720x1280.jpg",
+  "sheet_p1_smiling_pink_shirt_1080x1920.jpg",
+  "sheet_p2_man_mirror_720x1280.jpg",
+  "sheet_p2_man_mirror_1080x1920.jpg",
+  "sheet_p3_woman_phone_720x1280.jpg",
+  "sheet_p3_woman_phone_1080x1920.jpg",
+  "sheet_p4_woman_window_720x1280.jpg",
+  "sheet_p4_woman_window_1080x1920.jpg",
+  "sheet_p5_sitting_smiling_720x1280.jpg",
+  "sheet_p5_sitting_smiling_1080x1920.jpg"
+ ],
+ "stability": {
+  "original": 0,
+  "anime_cel": 0,
+  "graphite": 0,
+  "soft_pixel": 0,
+  "clay": 0,
+  "felt": 0,
+  "paper_cutout": 0,
+  "printed_comic": 0,
+  "gouache": 0,
+  "crosshatch_ink": 0,
+  "watercolor": 0,
+  "kuwahara_oil": 0
+ },
+ "timing1080": {
+  "anime_cel": {
+   "median": 83.6,
+   "p95": 90.9,
+   "min": 67.4,
+   "kind": "wall(gl.finish+readPixels)"
+  },
+  "graphite": {
+   "median": 108.1,
+   "p95": 115.7,
+   "min": 82.2,
+   "kind": "wall(gl.finish+readPixels)"
+  },
+  "soft_pixel": {
+   "median": 70.4,
+   "p95": 77.1,
+   "min": 51.7,
+   "kind": "wall(gl.finish+readPixels)"
+  },
+  "clay": {
+   "median": 183.1,
+   "p95": 194.3,
+   "min": 127.7,
+   "kind": "wall(gl.finish+readPixels)"
+  },
+  "felt": {
+   "median": 185.9,
+   "p95": 195.6,
+   "min": 114.8,
+   "kind": "wall(gl.finish+readPixels)"
+  },
+  "paper_cutout": {
+   "median": 71.5,
+   "p95": 79.5,
+   "min": 61.8,
+   "kind": "wall(gl.finish+readPixels)"
+  },
+  "printed_comic": {
+   "median": 126.9,
+   "p95": 132.9,
+   "min": 85.3,
+   "kind": "wall(gl.finish+readPixels)"
+  },
+  "gouache": {
+   "median": 118.1,
+   "p95": 126.3,
+   "min": 95.9,
+   "kind": "wall(gl.finish+readPixels)"
+  },
+  "crosshatch_ink": {
+   "median": 105.7,
+   "p95": 110.9,
+   "min": 76.2,
+   "kind": "wall(gl.finish+readPixels)"
+  },
+  "watercolor": {
+   "median": 144.1,
+   "p95": 148.7,
+   "min": 119.1,
+   "kind": "wall(gl.finish+readPixels)"
+  },
+  "kuwahara_oil": {
+   "median": 246.6,
+   "p95": 259.5,
+   "min": 138.6,
+   "kind": "wall(gl.finish+readPixels)"
+  }
+ },
+ "temporal": {
+  "emulator": {
+   "staticBlocksPct": 100,
+   "sourceFlicker": 0,
+   "mats": {
+    "anime_cel": {
+     "flicker": 0,
+     "ratioVsSource": 0
+    },
+    "graphite": {
+     "flicker": 0,
+     "ratioVsSource": 0
+    },
+    "soft_pixel": {
+     "flicker": 0,
+     "ratioVsSource": 0
+    },
+    "clay": {
+     "flicker": 0,
+     "ratioVsSource": 0
+    },
+    "felt": {
+     "flicker": 0,
+     "ratioVsSource": 0
+    },
+    "paper_cutout": {
+     "flicker": 0,
+     "ratioVsSource": 0
+    },
+    "printed_comic": {
+     "flicker": 0,
+     "ratioVsSource": 0
+    },
+    "gouache": {
+     "flicker": 0,
+     "ratioVsSource": 0
+    },
+    "crosshatch_ink": {
+     "flicker": 0,
+     "ratioVsSource": 0
+    },
+    "watercolor": {
+     "flicker": 0,
+     "ratioVsSource": 0
+    },
+    "kuwahara_oil": {
+     "flicker": 0,
+     "ratioVsSource": 0
+    }
+   }
+  },
+  "rtmp": {
+   "staticBlocksPct": 85.4,
+   "sourceFlicker": 0.301,
+   "mats": {
+    "anime_cel": {
+     "flicker": 0.237,
+     "ratioVsSource": 0.79
+    },
+    "graphite": {
+     "flicker": 0.484,
+     "ratioVsSource": 1.61
+    },
+    "soft_pixel": {
+     "flicker": 0.228,
+     "ratioVsSource": 0.76
+    },
+    "clay": {
+     "flicker": 0.186,
+     "ratioVsSource": 0.62
+    },
+    "felt": {
+     "flicker": 0.193,
+     "ratioVsSource": 0.64
+    },
+    "paper_cutout": {
+     "flicker": 0.23,
+     "ratioVsSource": 0.76
+    },
+    "printed_comic": {
+     "flicker": 0.159,
+     "ratioVsSource": 0.53
+    },
+    "gouache": {
+     "flicker": 0.208,
+     "ratioVsSource": 0.69
+    },
+    "crosshatch_ink": {
+     "flicker": 0.47,
+     "ratioVsSource": 1.56
+    },
+    "watercolor": {
+     "flicker": 0.207,
+     "ratioVsSource": 0.69
+    },
+    "kuwahara_oil": {
+     "flicker": 0.273,
+     "ratioVsSource": 0.91
+    }
+   }
+  },
+  "noise_sigma3_pose_p3": {
+   "staticBlocksPct": 100,
+   "sourceFlicker": 2.789,
+   "mats": {
+    "anime_cel": {
+     "flicker": 0.686,
+     "ratioVsSource": 0.25
+    },
+    "graphite": {
+     "flicker": 2.225,
+     "ratioVsSource": 0.8
+    },
+    "soft_pixel": {
+     "flicker": 0.63,
+     "ratioVsSource": 0.23
+    },
+    "clay": {
+     "flicker": 0.37,
+     "ratioVsSource": 0.13
+    },
+    "felt": {
+     "flicker": 0.51,
+     "ratioVsSource": 0.18
+    },
+    "paper_cutout": {
+     "flicker": 0.671,
+     "ratioVsSource": 0.24
+    },
+    "printed_comic": {
+     "flicker": 0.684,
+     "ratioVsSource": 0.25
+    },
+    "gouache": {
+     "flicker": 0.462,
+     "ratioVsSource": 0.17
+    },
+    "crosshatch_ink": {
+     "flicker": 2.187,
+     "ratioVsSource": 0.78
+    },
+    "watercolor": {
+     "flicker": 0.499,
+     "ratioVsSource": 0.18
+    },
+    "kuwahara_oil": {
+     "flicker": 0.765,
+     "ratioVsSource": 0.27
+    }
+   }
+  },
+  "noise_sigma8_pose_p3": {
+   "staticBlocksPct": 61.8,
+   "sourceFlicker": 6.68,
+   "mats": {
+    "anime_cel": {
+     "flicker": 1.274,
+     "ratioVsSource": 0.19
+    },
+    "graphite": {
+     "flicker": 5.156,
+     "ratioVsSource": 0.77
+    },
+    "soft_pixel": {
+     "flicker": 1.576,
+     "ratioVsSource": 0.24
+    },
+    "clay": {
+     "flicker": 0.735,
+     "ratioVsSource": 0.11
+    },
+    "felt": {
+     "flicker": 1.003,
+     "ratioVsSource": 0.15
+    },
+    "paper_cutout": {
+     "flicker": 1.263,
+     "ratioVsSource": 0.19
+    },
+    "printed_comic": {
+     "flicker": 1.338,
+     "ratioVsSource": 0.2
+    },
+    "gouache": {
+     "flicker": 0.965,
+     "ratioVsSource": 0.14
+    },
+    "crosshatch_ink": {
+     "flicker": 5.45,
+     "ratioVsSource": 0.82
+    },
+    "watercolor": {
+     "flicker": 0.978,
+     "ratioVsSource": 0.15
+    },
+    "kuwahara_oil": {
+     "flicker": 1.445,
+     "ratioVsSource": 0.22
+    }
+   }
+  }
+ }
+}

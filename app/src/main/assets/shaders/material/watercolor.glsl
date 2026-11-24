@@ -1,3 +1,6 @@
+#ifdef GL_FRAGMENT_PRECISION_HIGH
+precision highp float;   // screen-space tile/grid coordinates need fp32 (mediump = fp16 on most phones)
+#endif
 // Watercolor (extra look): pastel wash from the strongly flattened base, wobbly wet edges (webgl-noise simplex warps the
 // sample position, static in screen space), pigment pooling darker at contours, paper granulation. No ink line.
 uniform sampler2D uPass3;

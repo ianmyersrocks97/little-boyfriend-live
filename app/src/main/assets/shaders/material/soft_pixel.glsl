@@ -1,3 +1,6 @@
+#ifdef GL_FRAGMENT_PRECISION_HIGH
+precision highp float;   // screen-space tile/grid coordinates need fp32 (mediump = fp16 on most phones)
+#endif
 // Soft Pixel (single pass): 180 cells across (320 for 9:16), square cells, grid anchored to the frame.
 // Each cell colour = area average of the held pose (2x2 bilinear taps over the cell); cell edges are softened by
 // ~0.7 ref-px, then lightly quantised. Aspect-independent: row count follows the output aspect, so cells stay square.

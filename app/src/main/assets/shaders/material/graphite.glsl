@@ -1,3 +1,6 @@
+#ifdef GL_FRAGMENT_PRECISION_HIGH
+precision highp float;   // screen-space tile/grid coordinates need fp32 (mediump = fp16 on most phones)
+#endif
 // Pencil final: XDoG-lite contour lines + nested hatch tones (spite/cross-hatching tiles) on off-white paper.
 uniform sampler2D uPass0;
 uniform sampler2D uTex0;   // hatch_a: R,G,B = tone levels 0,1,2 (light -> mid)

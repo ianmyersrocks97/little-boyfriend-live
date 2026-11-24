@@ -1,3 +1,6 @@
+#ifdef GL_FRAGMENT_PRECISION_HIGH
+precision highp float;   // screen-space tile/grid coordinates need fp32 (mediump = fp16 on most phones)
+#endif
 // Kuwahara oil final: saturated oil colour from the Kuwahara pass, soft tonal compression, faint canvas tooth.
 uniform sampler2D uPass0;
 uniform sampler2D uTex0;   // paper_tooth used as canvas
