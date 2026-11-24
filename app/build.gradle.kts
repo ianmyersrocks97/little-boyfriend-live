@@ -37,8 +37,8 @@ android {
     applicationId = "com.mominc.littleboyfriend"
     minSdk = 29
     targetSdk = 37
-    versionCode = 4
-    versionName = "0.4.0"
+    versionCode = 5
+    versionName = "0.5.0"
     ndk { abiFilters += listOf("arm64-v8a", "x86_64") } // Pixel + emulator
   }
   externalNativeBuild { cmake { path = file("src/main/cpp/CMakeLists.txt"); version = "3.31.6" } }
@@ -63,6 +63,8 @@ dependencies {
   implementation("androidx.media3:media3-transformer:1.8.0")
   implementation("androidx.media3:media3-effect:1.8.0")
   implementation("androidx.media3:media3-common:1.8.0")
+  // Pinned: ONNX Runtime Android 1.28.0 (MIT) -- local surround generation (MI-GAN). Full build, arm64-v8a + x86_64 only via abiFilters.
+  implementation("com.microsoft.onnxruntime:onnxruntime-android:1.28.0")
   testImplementation("junit:junit:4.13.2")
   testImplementation("org.json:json:20231013") // real org.json for JVM unit tests (android.jar stubs it)
 }

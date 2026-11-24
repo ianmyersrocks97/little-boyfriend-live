@@ -16,3 +16,6 @@
 -keep class com.mominc.lbf.NoLog { *; }
 # JNI: native method names are resolved by class + method name
 -keep class com.mominc.lbf.NativeTransposer { native <methods>; }
+# ONNX Runtime JNI looks up its Java classes by name
+-keep class ai.onnxruntime.** { *; }
+-dontwarn ai.onnxruntime.**

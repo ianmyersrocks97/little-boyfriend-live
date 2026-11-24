@@ -12,11 +12,12 @@ import android.os.SystemClock
 class ViewfinderRuntime(
   ctx: Context,
   val glass: GlassFilter,
-  private val source: SceneSource,
+  source: SceneSource,
   cfg: VConfig,
   var style: SceneStyle,
 ) : ViewfinderHost {
   private val main = Handler(Looper.getMainLooper())
+  private var source: SceneSource = source
   val stability = StabilityAnalyzer(ctx)
   val coord = ViewfinderCoordinator(cfg, this)
   private var job: Cancelable? = null
@@ -59,6 +60,13 @@ class ViewfinderRuntime(
         is SceneResult.Failed -> coord.onSceneResult(rev, false, false, now(), res.reason)
       }
     }
+  }
+
+  /** Settings > Scene model change: swap the surround source and cfg together, then rescan. */
+  fun useSource(s: SceneSource, cfg: VConfig) {
+    job?.cancel(); job = null
+    source = s
+    coord.configChanged(now(), cfg, force = true)
   }
 
   override fun cancelScene(rev: Long) { job?.cancel(); job = null }

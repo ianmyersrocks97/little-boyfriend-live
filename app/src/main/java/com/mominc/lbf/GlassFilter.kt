@@ -41,6 +41,12 @@ class GlassFilter : BaseFilterRender() {
 
   private val pending = AtomicReference<SceneAsset?>(null)
   /** Offer a prepared surround (any thread). Uploaded on the GL thread on the next tick if its revision is still current. */
+  /**
+   * One-shot grab of the sharp PRE-glass camera frame (what [previousTexId] holds), top-down opaque ARGB at [RW]x[RH], delivered on the GL thread
+   * at the next draw. Never the glass-distorted/blurred output (plan 9.4). If a newer request replaces this one, or the GL context is lost
+   * or bypass is on, the callback is simply not called: callers keep their own timeout.
+   */
+  fun captureReference(cb: (IntArray?, Int, Int) -> Unit) { refReq.set(cb) }
   fun offerScene(a: SceneAsset) { pending.getAndSet(a)?.bitmap?.recycle() }
 
   private class Prog(val id: Int) {
@@ -63,6 +69,9 @@ class GlassFilter : BaseFilterRender() {
   private val cf = IntArray(1); private val cr = IntArray(1); private val ct = IntArray(1)      // composed scene, full size
   private val sf = IntArray(1); private val sr = IntArray(1); private val st = IntArray(1)      // stability sample grid
   private val sampleBuf = ByteBuffer.allocateDirect(SW * SH * 4).order(ByteOrder.nativeOrder())
+  private val rf = IntArray(1); private val rr = IntArray(1); private val rt = IntArray(1)      // sharp reference grab (RW x RH)
+  private val refBuf = ByteBuffer.allocateDirect(RW * RH * 4).order(ByteOrder.nativeOrder())
+  private val refReq = AtomicReference<((IntArray?, Int, Int) -> Unit)?>(null)
 
   private var sceneTex = 0
   private var sceneRev = -1L
@@ -89,6 +98,7 @@ class GlassFilter : BaseFilterRender() {
       initFBO(w, h, tf[i], tr[i], tt[i]); initFBO(w, h, oF[i], oR[i], ot[i])
     }
     initFBO(SW, SH, sf, sr, st)
+    initFBO(RW, RH, rf, rr, rt)
     // new GL context / surface: any old texture handle is invalid, readiness must be re-earned
     sceneTex = 0; sceneRev = -1; uploadedRev = -1; compositeRev = -1; failedRev = -1; frames = 0
   }
@@ -164,6 +174,18 @@ class GlassFilter : BaseFilterRender() {
         luma[i] = ((r * 77 + g * 150 + b * 29) shr 8).toByte()
       }
       sink(luma, SW, SH)
+    }
+    refReq.getAndSet(null)?.let { cb ->
+      pass(down, rf[0], RW, RH) { bindTex(down, "uTex", 0, previousTexId); glUniform2f(down.u("uCell"), 1f / RW, 1f / RH) }
+      refBuf.clear()
+      glReadPixels(0, 0, RW, RH, GL_RGBA, GL_UNSIGNED_BYTE, refBuf)
+      // GL rows are bottom-up (texture v=0 is the image bottom, see the 1-v flip in COMPOSE_FRAG): flip to top-down.
+      val px = IntArray(RW * RH)
+      for (y in 0 until RH) for (x in 0 until RW) {
+        val i = ((RH - 1 - y) * RW + x) * 4
+        px[y * RW + x] = (0xFF shl 24) or ((refBuf.get(i).toInt() and 255) shl 16) or ((refBuf.get(i + 1).toInt() and 255) shl 8) or (refBuf.get(i + 2).toInt() and 255)
+      }
+      cb(px, RW, RH)
     }
     glBindFramebuffer(GL_FRAMEBUFFER, 0)
     frames++
@@ -243,6 +265,7 @@ class GlassFilter : BaseFilterRender() {
     }
     glDeleteFramebuffers(1, cf, 0); glDeleteRenderbuffers(1, cr, 0); glDeleteTextures(1, ct, 0)
     glDeleteFramebuffers(1, sf, 0); glDeleteRenderbuffers(1, sr, 0); glDeleteTextures(1, st, 0)
+    glDeleteFramebuffers(1, rf, 0); glDeleteRenderbuffers(1, rr, 0); glDeleteTextures(1, rt, 0)
     dropScene()
     pending.getAndSet(null)?.bitmap?.recycle()
   }
@@ -251,6 +274,9 @@ class GlassFilter : BaseFilterRender() {
     private const val STEP = 2f
     private const val SW = 24
     private const val SH = 42
+    /** Sharp reference grab size for local generation (9:16, same aspect as the plate). */
+    const val RW = 288
+    const val RH = 512
     /** Refraction strength: 0.10 -> ~3% centre magnification, edge samples never leave the picture. */
     private const val GLASS_K = 0.10f
 

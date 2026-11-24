@@ -72,7 +72,22 @@ class MainActivity : Activity(), ConnectChecker {
   private var revealSec = 8f
   private var stabSec = 2f
   private var sceneScale = 0.60f
-  private val vf by lazy { ViewfinderRuntime(this, glass, ProceduralSceneSource(), vfConfig(), sceneStyle) }
+  private var sceneModel = SceneModel.SMALL
+  private val models by lazy { ModelManager(this) }
+  private val procedural = ProceduralSceneSource()
+  private var migan: OrtMiganEngine? = null
+  private val genSources = HashMap<SceneModel, SceneSource>()
+  /** Small = MI-GAN at 288x512, Large = SD1.5 (stub engine) at 360x640; both fail over to [procedural]. */
+  private fun sourceFor(m: SceneModel): SceneSource = when (m) {
+    SceneModel.PROCEDURAL -> procedural
+    SceneModel.SMALL -> genSources.getOrPut(m) {
+      LocalGenSceneSource({ models.readyFile(Models.SMALL)?.let { f -> migan ?: OrtMiganEngine(f).also { migan = it } } }, glass::captureReference, procedural, 288, 512)
+    }
+    SceneModel.LARGE -> genSources.getOrPut(m) {
+      LocalGenSceneSource({ models.readyFile(Models.LARGE)?.let { Sd15InpaintEngine() } }, glass::captureReference, procedural, 360, 640)
+    }
+  }
+  private val vf by lazy { ViewfinderRuntime(this, glass, sourceFor(sceneModel), vfConfig(), sceneStyle) }
   private lateinit var frost: View
   private val repo by lazy { AlbumRepository(this) }
   private val export by lazy { PlaybackExportWorker(this, repo) }
@@ -134,6 +149,8 @@ class MainActivity : Activity(), ConnectChecker {
     frameIdx = FramePalette.clamp(prefs.getInt("frameIdx", 0))
     stripMode = runCatching { StripMode.valueOf(prefs.getString("stripMode", null) ?: "") }.getOrDefault(StripMode.COACH)
     sceneStyle = runCatching { SceneStyle.valueOf(prefs.getString("sceneStyle", null) ?: "") }.getOrDefault(SceneStyle.CARDBOARD)
+    sceneModel = runCatching { SceneModel.valueOf(prefs.getString("sceneModel", null) ?: "") }.getOrDefault(SceneModel.SMALL)
+    if (sceneModel == SceneModel.SMALL && !models.installed(Models.SMALL) && models.unmetered()) models.download(Models.SMALL) { vf.useSource(sourceFor(sceneModel), vfConfig()) }
     revealSec = prefs.getFloat("revealSec", 8f); stabSec = prefs.getFloat("stabSec", 2f); sceneScale = prefs.getFloat("sceneScale", 0.60f)
     voiceOn = prefs.getBoolean("voiceOn", false)
     voiceSpeech = prefs.getBoolean("voiceSpeech", false)
@@ -453,7 +470,7 @@ class MainActivity : Activity(), ConnectChecker {
 
   private fun applyFrame() = frameUi.setLook(frameIdx, stripMode)
 
-  private fun vfConfig() = VConfig(stabilityMs = (stabSec * 1000).toLong(), revealMs = (revealSec * 1000).toLong(), finalScale = sceneScale)
+  private fun vfConfig() = VConfig(stabilityMs = (stabSec * 1000).toLong(), revealMs = (revealSec * 1000).toLong(), finalScale = sceneScale, primaryIsLocal = sceneModel == SceneModel.PROCEDURAL)
   private fun applyVf() = vf.setConfig(vfConfig(), sceneStyle)
 
   /** Secondary panel. Opening it never touches the camera session. */
@@ -550,6 +567,30 @@ class MainActivity : Activity(), ConnectChecker {
       }
       "Scene" -> {
         panel.addView(toggle("Normal camera (bypass viewfinder, no frosted reveal)", vf.bypass) { vf.setBypass(it); if (it) toast("Viewfinder bypassed: photo works immediately") })
+        panel.addView(label("Surround model (runs on this phone; falls back to Procedural if it fails or takes > 30 s)"))
+        val mr = row()
+        SceneModel.values().forEach { m ->
+          mr.addView(btn((if (m == sceneModel) "✓ " else "") + m.label) {
+            sceneModel = m; prefs.edit().putString("sceneModel", m.name).apply()
+            vf.useSource(sourceFor(m), vfConfig()); showTab("Scene")
+          })
+        }
+        panel.addView(HorizontalScrollView(this).apply { addView(mr) })
+        val spec = when (sceneModel) { SceneModel.SMALL -> Models.SMALL; SceneModel.LARGE -> Models.LARGE; else -> null }
+        if (spec != null) {
+          val st = label("${spec.label}: ${models.status(spec)}")
+          panel.addView(st)
+          fun tick() { if (models.downloading) main.postDelayed({ if (st.isAttachedToWindow) { st.text = "${spec.label}: ${models.status(spec)}"; tick() } }, 1000) }
+          tick()
+          if (!models.installed(spec)) {
+            panel.addView(btn(if (models.downloading) "Cancel download" else "Download / resume" + if (spec.wifiOnly) " (Wi-Fi only)" else "") {
+              if (models.downloading) models.cancel()
+              else models.download(spec) { if (currentTab == "Scene") showTab("Scene"); vf.useSource(sourceFor(sceneModel), vfConfig()) }
+              showTab("Scene")
+            })
+          }
+          if (sceneModel == SceneModel.LARGE) panel.addView(label("Large is download-only in 0.5.0: the SD 1.5 pipeline is not wired yet, so it uses Procedural."))
+        }
         val sr = row()
         SceneStyle.values().forEach { st ->
           sr.addView(btn((if (st == sceneStyle) "✓ " else "") + st.label) {
