@@ -1,0 +1,607 @@
+package com.mominc.lbf
+
+import android.Manifest
+import android.app.Activity
+import android.app.AlertDialog
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.ContentValues
+import android.content.Context
+import android.content.pm.PackageManager
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
+import android.os.Build
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.os.PowerManager
+import android.os.SystemClock
+import android.provider.MediaStore
+import android.text.InputType
+import android.view.Gravity
+import android.view.MotionEvent
+import android.view.SurfaceHolder
+import android.view.SurfaceView
+import android.view.View
+import android.view.ViewGroup.LayoutParams.MATCH_PARENT
+import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
+import android.view.WindowManager
+import android.widget.Button
+import android.widget.EditText
+import android.widget.FrameLayout
+import android.widget.HorizontalScrollView
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.SeekBar
+import android.widget.TextView
+import android.widget.Toast
+import android.window.OnBackInvokedCallback
+import android.window.OnBackInvokedDispatcher
+import com.pedro.common.ConnectChecker
+import com.pedro.encoder.input.sources.OrientationForced
+import com.pedro.encoder.input.sources.video.Camera2Source
+import com.pedro.library.generic.GenericStream
+import org.json.JSONObject
+import java.io.File
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import kotlin.math.cos
+import kotlin.math.roundToInt
+import kotlin.math.sin
+import kotlin.random.Random
+
+class MainActivity : Activity(), ConnectChecker {
+
+  private enum class Net { IDLE, CONNECTING, SENDING, RECONNECTING, ERROR }
+  private data class Profile(val name: String, val longSide: Int, val shortSide: Int, val bitrate: Int)
+  private val profiles = listOf(
+    Profile("Low 540×960", 960, 540, 1_500_000),
+    Profile("Balanced 720×1280", 1280, 720, 2_500_000),
+    Profile("Quality 1080×1920", 1920, 1080, 3_800_000),
+  )
+
+  private val main = Handler(Looper.getMainLooper())
+  private val prefs by lazy { getSharedPreferences("lbf", MODE_PRIVATE) }
+  private val filter = MiniatureFilter()
+  private var stream: GenericStream? = null
+  private lateinit var surface: SurfaceView
+  private lateinit var guides: GuideView
+  private lateinit var status: TextView
+  private lateinit var chrome: List<View>
+  private lateinit var panel: LinearLayout
+  private lateinit var recBtn: Button
+  private lateinit var liveBtn: Button
+  private lateinit var abBtn: Button
+  private lateinit var presetBtn: Button
+  private lateinit var motionBtn: Button
+
+  // ---- look state (UI thread owns it; filter gets an immutable copy) ----
+  private var presetName = Look.DEFAULT
+  private var values = Look.BUILT_IN[Look.DEFAULT]!!.copyOf()
+  private var intensity = 1f
+  private var locked = false
+  private var profileIdx = 1
+
+  // ---- output state ----
+  private var net = Net.IDLE
+  private var netDetail = ""
+  private var target: StreamTarget? = null
+  private var userStopped = true
+  private var attempt = 0
+  private var bitrate = 0L
+  private var recFile: File? = null
+  private var recStart = 0L
+  private var thermal = PowerManager.THERMAL_STATUS_NONE
+  private var clean = false
+  private var backCb: Any? = null
+
+  override fun onCreate(savedInstanceState: Bundle?) {
+    super.onCreate(savedInstanceState)
+    presetName = prefs.getString("preset", Look.DEFAULT)!!
+    values = allPresets()[presetName]?.copyOf() ?: Look.BUILT_IN[Look.DEFAULT]!!.copyOf().also { presetName = Look.DEFAULT }
+    intensity = prefs.getFloat("intensity", 1f)
+    profileIdx = prefs.getInt("profile", 1).coerceIn(0, profiles.lastIndex)
+    buildUi()
+    pushLook()
+    val need = arrayOf(Manifest.permission.CAMERA, Manifest.permission.RECORD_AUDIO)
+    if (need.all { checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED }) setupStream()
+    else requestPermissions(need, 1)
+    (getSystemService(POWER_SERVICE) as PowerManager).addThermalStatusListener(mainExecutor) { onThermal(it) }
+    tick()
+  }
+
+  override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+    if (grantResults.isNotEmpty() && grantResults.all { it == PackageManager.PERMISSION_GRANTED }) setupStream()
+    else status.text = "Camera + microphone permission needed. Grant in Settings › Apps › Little Boyfriend."
+  }
+
+  // ------------------------------------------------------------------ stream / camera
+
+  private fun setupStream() {
+    val s = GenericStream(this, this)
+    s.getGlInterface().forceOrientation(OrientationForced.PORTRAIT)
+    stream = s
+    if (!prepare()) return
+    s.getGlInterface().setFilter(filter)
+    s.getStreamClient().setReTries(StreamTarget.BACKOFF_S.size)
+    surface.holder.addCallback(object : SurfaceHolder.Callback {
+      override fun surfaceCreated(holder: SurfaceHolder) { if (!s.isOnPreview) s.startPreview(surface) }
+      override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) {
+        s.getGlInterface().setPreviewResolution(width, height)
+      }
+      override fun surfaceDestroyed(holder: SurfaceHolder) { if (s.isOnPreview) s.stopPreview() }
+    })
+    if (surface.holder.surface.isValid && !s.isOnPreview) s.startPreview(surface)
+  }
+
+  private fun prepare(): Boolean {
+    val s = stream ?: return false
+    val p = profiles[profileIdx]
+    val ok = try {
+      s.prepareVideo(p.longSide, p.shortSide, p.bitrate, fps = 30, iFrameInterval = 2, rotation = 90) &&
+        s.prepareAudio(48000, false, 128_000)
+    } catch (e: IllegalArgumentException) { false }
+    if (!ok) toast("Camera/encoder can't do ${p.name} on this phone. Try another profile in Output.")
+    return ok
+  }
+
+  private fun changeProfile(i: Int) {
+    val s = stream ?: return
+    if (s.isStreaming || s.isRecording) { toast("Stop recording/stream first"); return }
+    val was = s.isOnPreview
+    if (was) s.stopPreview()
+    profileIdx = i; prefs.edit().putInt("profile", i).apply()
+    if (prepare() && was) s.startPreview(surface)
+  }
+
+  private val cam get() = stream?.videoSource as? Camera2Source
+
+  // ------------------------------------------------------------------ record
+
+  private fun toggleRecord() {
+    val s = stream ?: return
+    if (s.isRecording) {
+      s.stopRecord()
+      recBtn.text = "● REC"
+      recFile?.let { f -> Thread { saveToGallery(f) }.start() }
+      recFile = null
+      return
+    }
+    val dir = getExternalFilesDir("rec")!!.apply { mkdirs() }
+    val f = File(dir, "LBF_" + SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date()) + ".mp4")
+    recFile = f; recStart = SystemClock.elapsedRealtime()
+    recBtn.text = "■ STOP"
+    s.startRecord(f.absolutePath) { }
+  }
+
+  /** Move the finished MP4 into Movies/LittleBoyfriend via MediaStore (no storage permission). */
+  private fun saveToGallery(f: File) {
+    val msg = try {
+      val cv = ContentValues().apply {
+        put(MediaStore.Video.Media.DISPLAY_NAME, f.name)
+        put(MediaStore.Video.Media.MIME_TYPE, "video/mp4")
+        put(MediaStore.Video.Media.RELATIVE_PATH, "Movies/LittleBoyfriend")
+        put(MediaStore.Video.Media.IS_PENDING, 1)
+      }
+      val uri = contentResolver.insert(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, cv) ?: error("MediaStore refused")
+      contentResolver.openOutputStream(uri)!!.use { out -> f.inputStream().use { it.copyTo(out) } }
+      contentResolver.update(uri, ContentValues().apply { put(MediaStore.Video.Media.IS_PENDING, 0) }, null, null)
+      f.delete()
+      "Saved to Movies/LittleBoyfriend"
+    } catch (e: Exception) {
+      "Couldn't save to gallery (${e.javaClass.simpleName}); clip kept in app storage"
+    }
+    main.post { toast(msg) }
+  }
+
+  // ------------------------------------------------------------------ live
+
+  private fun toggleLive() {
+    val s = stream ?: return
+    if (s.isStreaming || net == Net.RECONNECTING) { stopLive("Stopped"); return }
+    val ll = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(48, 16, 48, 0) }
+    val url = EditText(this).apply { hint = "rtmps://server/app"; inputType = InputType.TYPE_TEXT_VARIATION_URI; setSingleLine() }
+    val key = EditText(this).apply {
+      hint = "Stream key"; setSingleLine()
+      inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
+      importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO
+    }
+    ll.addView(TextView(this).apply {
+      text = "Only an endpoint your account is authorized for. Key stays in memory for this session only."
+    })
+    ll.addView(url); ll.addView(key)
+    AlertDialog.Builder(this).setTitle("Go LIVE (${profiles[profileIdx].name})").setView(ll)
+      .setNegativeButton("Cancel", null)
+      .setPositiveButton("Start") { _, _ ->
+        val t = try { StreamTarget.parse(url.text.toString(), key.text.toString()) }
+        catch (e: IllegalArgumentException) { toast(e.message ?: "Invalid"); return@setPositiveButton }
+        key.text.clear()
+        target = t; userStopped = false; attempt = 0
+        setNet(Net.CONNECTING, t.redacted)
+        s.startStream(t.full)
+      }.show()
+  }
+
+  private fun stopLive(why: String) {
+    userStopped = true
+    stream?.let { if (it.isStreaming) it.stopStream() }
+    target = null
+    setNet(Net.IDLE, why)
+  }
+
+  private fun setNet(n: Net, detail: String = "") {
+    net = n; netDetail = detail
+    liveBtn.text = if (n == Net.IDLE || n == Net.ERROR) "◉ LIVE" else "■ END"
+  }
+
+  override fun onConnectionStarted(url: String) {}
+  override fun onConnectionSuccess() = main.post { attempt = 0; setNet(Net.SENDING, target?.redacted ?: "") }.let { }
+  override fun onConnectionFailed(reason: String) = main.post {
+    val s = stream ?: return@post
+    val delay = StreamTarget.backoffMs(attempt, Random.nextDouble())
+    if (!userStopped && delay != null && s.getStreamClient().reTry(delay, reason, null)) {
+      attempt++
+      setNet(Net.RECONNECTING, "try $attempt/${StreamTarget.BACKOFF_S.size} in ${delay / 1000}s")
+    } else {
+      if (s.isStreaming) s.stopStream()
+      userStopped = true; target = null
+      setNet(Net.ERROR, "Failed: ${redact(reason)} — tap LIVE to retry")
+    }
+  }.let { }
+  override fun onDisconnect() = main.post { if (net == Net.SENDING) setNet(Net.IDLE, "Disconnected") }.let { }
+  override fun onAuthError() = main.post { stopLive("Auth error — check key"); setNet(Net.ERROR, "Auth error") }.let { }
+  override fun onAuthSuccess() {}
+  override fun onNewBitrate(bitrate: Long) { this.bitrate = bitrate }
+
+  /** Errors may echo the URL; strip anything after the host. */
+  private fun redact(s: String) = s.replace(Regex("rtmps?://\\S+"), "rtmp…")
+
+  // ------------------------------------------------------------------ look
+
+  private fun pushLook() {
+    filter.params = Look.effective(values, intensity)
+    guides.invalidate()
+    presetBtn.text = presetName
+    if (::motionBtn.isInitialized) motionBtn.text = motionLabel()
+  }
+
+  private fun motionLabel(): String {
+    val f = values[Look.idx("cadence")]
+    return if (filter.motionBypass || f <= 0f || f >= 30f) "Motion: Natural" else "Motion: ${f.roundToInt()}"
+  }
+
+  private fun setCadence(fps: Float) {
+    values = values.copyOf().also { it[Look.idx("cadence")] = fps }
+    filter.motionBypass = false
+    pushLook()
+  }
+
+  private fun allPresets(): LinkedHashMap<String, FloatArray> {
+    val out = LinkedHashMap(Look.BUILT_IN.mapValues { it.value.copyOf() })
+    val custom = JSONObject(prefs.getString("custom", "{}")!!)
+    for (k in custom.keys()) runCatching { Look.fromJson(custom.getString(k)) }.getOrNull()?.let { out[it.first] = it.second }
+    return out
+  }
+
+  private fun saveCustom(name: String, v: FloatArray) {
+    val custom = JSONObject(prefs.getString("custom", "{}")!!)
+    custom.put(name, Look.toJson(name, v))
+    prefs.edit().putString("custom", custom.toString()).apply()
+  }
+
+  private fun selectPreset(name: String) {
+    val v = allPresets()[name] ?: return
+    presetName = name; values = v.copyOf()
+    prefs.edit().putString("preset", name).apply()
+    pushLook(); showTab(currentTab)
+  }
+
+  // ------------------------------------------------------------------ UI
+
+  private var currentTab = "Look"
+
+  private fun buildUi() {
+    window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+    val root = FrameLayout(this).apply { setBackgroundColor(Color.BLACK) }
+    val frame = AspectFrame(this)
+    surface = SurfaceView(this)
+    guides = GuideView(this)
+    frame.addView(surface, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
+    frame.addView(guides, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
+    root.addView(frame, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT, Gravity.CENTER))
+
+    status = TextView(this).apply {
+      setTextColor(Color.WHITE); textSize = 12f; setBackgroundColor(0x99000000.toInt()); setPadding(16, 8, 16, 8)
+    }
+    root.addView(status, FrameLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT, Gravity.TOP))
+
+    val bottom = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(0xCC000000.toInt()) }
+    panel = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(16, 0, 16, 0) }
+    val panelScroll = ScrollView(this).apply { addView(panel); visibility = View.GONE }
+    bottom.addView(panelScroll, LinearLayout.LayoutParams(MATCH_PARENT, (resources.displayMetrics.heightPixels * 0.38).toInt()))
+
+    val tabs = row()
+    listOf("Look", "Motion", "Camera", "Presets", "Output", "Diag").forEach { t ->
+      tabs.addView(btn(t) {
+        if (panelScroll.visibility == View.VISIBLE && currentTab == t) panelScroll.visibility = View.GONE
+        else { panelScroll.visibility = View.VISIBLE; showTab(t) }
+      })
+    }
+    bottom.addView(HorizontalScrollView(this).apply { addView(tabs) })
+
+    val actions = row()
+    abBtn = btn("A/B: FX") { filter.bypass = !filter.bypass; abBtn.text = if (filter.bypass) "A/B: RAW" else "A/B: FX" }
+    presetBtn = btn(presetName) { pickPreset() }
+    recBtn = btn("● REC") { toggleRecord() }
+    liveBtn = btn("◉ LIVE") { toggleLive() }
+    motionBtn = btn(motionLabel()) { filter.motionBypass = !filter.motionBypass; pushLook(); if (currentTab == "Motion") showTab("Motion") }
+    actions.addView(abBtn); actions.addView(motionBtn); actions.addView(presetBtn); actions.addView(recBtn); actions.addView(liveBtn)
+    actions.addView(btn("⟲ Cam") { cam?.switchCamera() })
+    actions.addView(btn("Guides") { guides.show = !guides.show; guides.invalidate() })
+    actions.addView(btn("Clean") { setClean(true) })
+    bottom.addView(HorizontalScrollView(this).apply { addView(actions) })
+    root.addView(bottom, FrameLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT, Gravity.BOTTOM))
+
+    chrome = listOf(status, bottom)
+    root.setOnApplyWindowInsetsListener { v, insets ->
+      val bars = insets.getInsets(android.view.WindowInsets.Type.systemBars() or android.view.WindowInsets.Type.displayCutout())
+      status.translationY = bars.top.toFloat(); bottom.setPadding(0, 0, 0, bars.bottom)
+      insets
+    }
+    setContentView(root)
+  }
+
+  private fun showTab(t: String) {
+    currentTab = t
+    panel.removeAllViews()
+    when (t) {
+      "Look" -> {
+        panel.addView(slider("Intensity (0 = bypass)", 0f, 1f, intensity) { intensity = it; prefs.edit().putFloat("intensity", it).apply(); pushLook() })
+        Look.PARAMS.forEachIndexed { i, p ->
+          if (p.key == "cadence") return@forEachIndexed // lives in the Motion tab
+          panel.addView(slider(p.label, p.min, p.max, values[i]) { x ->
+            values = values.copyOf().also { it[i] = x }; pushLook()
+          })
+        }
+        panel.addView(TextView(this).apply {
+          setTextColor(Color.LTGRAY); textSize = 11f
+          text = "Drag on the picture to move the focus band."
+        })
+      }
+      "Motion" -> {
+        val cur = if (filter.motionBypass) 0f else values[Look.idx("cadence")]
+        val r = row()
+        Cadence.PRESETS.forEach { (name, fps) ->
+          r.addView(btn((if (cur == fps || (fps == 0f && cur >= 30f)) "✓ " else "") + name) { setCadence(fps); showTab("Motion") })
+        }
+        panel.addView(HorizontalScrollView(this).apply { addView(r) })
+        panel.addView(label("Motion cadence = how many NEW images per second you see. Output stays 30 fps with fresh timestamps; " +
+          "held images repeat. Real time and your voice are never sped up or delayed. 15 and 10 give the most even rhythm; " +
+          "20/12/8 alternate hold lengths on a 30 fps stream. Move quickly and use bright light — a short shutter makes it crisper " +
+          "(shutter control not wired yet; the phone's auto exposure is in charge)."))
+        panel.addView(label(motionDiag()))
+        panel.addView(btn("Refresh counters") { showTab("Motion") })
+      }
+      "Camera" -> {
+        val c = cam
+        if (c == null) { panel.addView(label("Camera not ready")); return }
+        val zr = runCatching { c.getZoomRange() }.getOrNull()
+        if (zr != null && zr.upper > zr.lower) panel.addView(slider("Zoom", zr.lower, zr.upper, runCatching { c.getZoom() }.getOrDefault(1f)) { c.setZoom(it) })
+        val r = row()
+        r.addView(toggle("AF", c.isAutoFocusEnabled()) { if (it) c.enableAutoFocus() else c.disableAutoFocus() })
+        r.addView(toggle("AE lock", c.isExposureLockEnabled()) { if (it) c.enableExposureLock() else c.disableExposureLock() })
+        r.addView(toggle("WB lock", c.isWhiteBalanceLockEnabled()) { if (it) c.enableWhiteBalanceLock() else c.disableWhiteBalanceLock() })
+        r.addView(toggle("Stabilize", c.isVideoStabilizationEnabled()) { if (it) c.enableVideoStabilization() else c.disableVideoStabilization() })
+        panel.addView(r)
+        val ids = runCatching { c.camerasAvailable().toList() }.getOrDefault(emptyList())
+        if (ids.size > 1) {
+          val lr = row()
+          ids.forEach { id -> lr.addView(btn("Lens $id") { c.openCameraId(id) }) }
+          panel.addView(lr)
+        }
+        panel.addView(label("Unsupported controls fail quietly; shader Exposure EV in Look always works."))
+      }
+      "Presets" -> {
+        allPresets().keys.forEach { n -> panel.addView(btn((if (n == presetName) "✓ " else "") + n) { selectPreset(n) }) }
+        val r = row()
+        r.addView(btn("Save as…") { askName { n -> saveCustom(n, values); selectPreset(n) } })
+        r.addView(btn("Reset") { selectPreset(presetName) })
+        r.addView(btn(if (locked) "Unlock" else "Lock") { locked = !locked; showTab("Presets") })
+        panel.addView(r)
+        val r2 = row()
+        r2.addView(btn("Copy JSON") {
+          (getSystemService(CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("preset", Look.toJson(presetName, values)))
+          toast("Preset copied")
+        })
+        r2.addView(btn("Paste JSON") {
+          val txt = (getSystemService(CLIPBOARD_SERVICE) as ClipboardManager).primaryClip?.getItemAt(0)?.coerceToText(this)?.toString() ?: ""
+          try { val (n, v) = Look.fromJson(txt); saveCustom(n, v); selectPreset(n); toast("Imported $n") }
+          catch (e: Exception) { toast("Not a valid preset: ${e.message}") }
+        })
+        panel.addView(r2)
+      }
+      "Output" -> {
+        profiles.forEachIndexed { i, p -> panel.addView(btn((if (i == profileIdx) "✓ " else "") + p.name + "  ${p.bitrate / 1000} kbps") { changeProfile(i); showTab("Output") }) }
+        panel.addView(label("LIVE sends to the RTMPS endpoint you type. It is not proof of public TikTok LIVE — confirm in TikTok LIVE Center."))
+      }
+      "Diag" -> {
+        panel.addView(label(diag()))
+        panel.addView(btn("Refresh") { showTab("Diag") })
+      }
+    }
+    if (locked && t == "Look") for (i in 0 until panel.childCount) panel.getChildAt(i).isEnabled = false
+  }
+
+  private fun motionDiag(): String {
+    val st = filter.stats
+    return "Output ticks: ${"%.1f".format(st.ticksPerSec)}/s  (capture ≈ output, 30 fps camera)\n" +
+      "Unique images: ${"%.1f".format(st.uniquePerSec)}/s   Intentional holds: ${"%.1f".format(st.heldPerSec)}/s\n" +
+      "Accidental cadence misses (no camera frame in slot): ${st.misses}"
+  }
+
+  private fun diag(): String {
+    val c = cam
+    return buildString {
+      appendLine("Model: ${Build.MANUFACTURER} ${Build.MODEL}  Android ${Build.VERSION.RELEASE} (SDK ${Build.VERSION.SDK_INT})")
+      appendLine("Profile: ${profiles[profileIdx].name}")
+      appendLine(motionDiag())
+      appendLine("Render CPU-submit: ${"%.2f".format(filter.renderMs)} ms")
+      appendLine("Camera ids: ${runCatching { c?.camerasAvailable()?.joinToString() }.getOrNull()}")
+      appendLine("Zoom range: ${runCatching { c?.getZoomRange() }.getOrNull()}")
+      appendLine("Thermal status: $thermal")
+      appendLine("Net: $net $netDetail")
+      appendLine("Mic: ${if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) "granted" else "denied"}")
+    }
+  }
+
+  private fun pickPreset() {
+    val names = allPresets().keys.toTypedArray()
+    AlertDialog.Builder(this).setTitle("Preset").setItems(names) { _, i -> selectPreset(names[i]) }.show()
+  }
+
+  private fun askName(done: (String) -> Unit) {
+    val e = EditText(this).apply { setText("$presetName copy"); setSingleLine() }
+    AlertDialog.Builder(this).setTitle("Preset name").setView(e).setNegativeButton("Cancel", null)
+      .setPositiveButton("Save") { _, _ -> e.text.toString().trim().take(40).takeIf { it.isNotEmpty() }?.let(done) }.show()
+  }
+
+  private fun setClean(on: Boolean) {
+    clean = on
+    chrome.forEach { it.visibility = if (on) View.GONE else View.VISIBLE }
+    guides.hideAll = on; guides.invalidate()
+    if (Build.VERSION.SDK_INT >= 33) {
+      if (on) {
+        val cb = OnBackInvokedCallback { setClean(false) }
+        onBackInvokedDispatcher.registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT, cb); backCb = cb
+      } else (backCb as? OnBackInvokedCallback)?.let { onBackInvokedDispatcher.unregisterOnBackInvokedCallback(it); backCb = null }
+    }
+  }
+
+  @Deprecated("pre-33 back handling")
+  override fun onBackPressed() { if (clean) setClean(false) else @Suppress("DEPRECATION") super.onBackPressed() }
+
+  private fun onThermal(s: Int) {
+    thermal = s
+    if (s >= PowerManager.THERMAL_STATUS_CRITICAL) {
+      stream?.let { if (it.isRecording) toggleRecord() }
+      if (stream?.isStreaming == true) stopLive("Stopped: phone too hot")
+    }
+  }
+
+  private fun tick() {
+    val s = stream
+    val rec = if (s?.isRecording == true) " ● REC ${(SystemClock.elapsedRealtime() - recStart) / 1000}s" else ""
+    val live = when (net) {
+      Net.IDLE -> if (netDetail.isNotEmpty()) " · $netDetail" else ""
+      else -> " · ${net.name} ${if (net == Net.SENDING) "${bitrate / 1000} kbps " else ""}$netDetail"
+    }
+    val hot = when {
+      thermal >= PowerManager.THERMAL_STATUS_SEVERE -> " · 🔥 HOT — lower profile"
+      thermal >= PowerManager.THERMAL_STATUS_MODERATE -> " · warm"
+      else -> ""
+    }
+    val st = filter.stats
+    status.text = "${profiles[profileIdx].name} · out ${"%.0f".format(st.ticksPerSec)} · unique ${"%.0f".format(st.uniquePerSec)} fps${if (filter.bypass) " · RAW" else ""}$rec$live$hot"
+    main.postDelayed(::tick, 500)
+  }
+
+  override fun onPause() {
+    super.onPause()
+    // MVP: visible-activity only. Never keep capturing in the background.
+    stream?.let { if (it.isRecording) toggleRecord() }
+    if (stream?.isStreaming == true || net == Net.RECONNECTING) stopLive("Stopped: app left foreground")
+  }
+
+  override fun onDestroy() {
+    super.onDestroy()
+    main.removeCallbacksAndMessages(null)
+    stream?.release()
+  }
+
+  // ------------------------------------------------------------------ small view helpers
+
+  private fun row() = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+  private fun label(t: String) = TextView(this).apply { text = t; setTextColor(Color.LTGRAY); textSize = 12f; setPadding(0, 8, 0, 8) }
+  private fun btn(t: String, onClick: () -> Unit) = Button(this).apply {
+    text = t; isAllCaps = false; minHeight = dp(48); minimumHeight = dp(48); setOnClickListener { onClick() }
+  }
+  private fun toggle(t: String, initial: Boolean, set: (Boolean) -> Unit): Button {
+    var on = initial
+    return btn("") {}.apply {
+      fun paint() { text = (if (on) "✓ " else "") + t }
+      paint(); setOnClickListener { on = !on; runCatching { set(on) }; paint() }
+    }
+  }
+  private fun dp(v: Int) = (v * resources.displayMetrics.density).roundToInt()
+
+  private fun slider(name: String, min: Float, max: Float, value: Float, set: (Float) -> Unit): View {
+    val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(0, 6, 0, 6) }
+    val l = TextView(this).apply { setTextColor(Color.WHITE); textSize = 13f }
+    fun fmt(x: Float) { l.text = "$name: ${"%.2f".format(x)}" }
+    fmt(value)
+    val sb = SeekBar(this).apply {
+      this.max = 1000
+      progress = (((value - min) / (max - min)) * 1000).roundToInt()
+      minimumHeight = dp(40)
+      setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+        override fun onProgressChanged(s: SeekBar, p: Int, fromUser: Boolean) {
+          if (!fromUser || locked) return
+          val x = min + (max - min) * p / 1000f
+          fmt(x); set(x)
+        }
+        override fun onStartTrackingTouch(s: SeekBar) {}
+        override fun onStopTrackingTouch(s: SeekBar) {}
+      })
+    }
+    box.addView(l); box.addView(sb)
+    return box
+  }
+
+  private fun toast(s: String) = Toast.makeText(this, s, Toast.LENGTH_SHORT).show()
+
+  /** Keeps the preview exactly 9:16 so what you see (and the guides) match the encoded frame. */
+  private class AspectFrame(c: Context) : FrameLayout(c) {
+    override fun onMeasure(wSpec: Int, hSpec: Int) {
+      val w = MeasureSpec.getSize(wSpec); val h = MeasureSpec.getSize(hSpec)
+      val (fw, fh) = if (w * 16 <= h * 9) w to w * 16 / 9 else h * 9 / 16 to h
+      super.onMeasure(MeasureSpec.makeMeasureSpec(fw, MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(fh, MeasureSpec.EXACTLY))
+    }
+  }
+
+  /** Operator-only overlay (never encoded): focus band edges; drag to move the band. */
+  private inner class GuideView(c: Context) : View(c) {
+    var show = true
+    var hideAll = false
+    private val line = Paint().apply { color = 0xCCFFD400.toInt(); strokeWidth = 4f; style = Paint.Style.STROKE; isAntiAlias = true }
+    private val soft = Paint(line).apply { color = 0x66FFD400; strokeWidth = 2f }
+
+    override fun onDraw(canvas: Canvas) {
+      if (!show || hideAll || filter.bypass) return
+      val e = Look.effective(values, intensity)
+      val h = height.toFloat(); val w = width.toFloat()
+      val cy = e[Look.idx("focusY")] * h
+      val half = e[Look.idx("focusWidth")] * 0.5f * h
+      val fe = e[Look.idx("feather")] * h
+      val a = Math.toRadians(e[Look.idx("angle")].toDouble())
+      // band normal n = (-sin a, cos a) in height units; lines are perpendicular to it
+      for ((off, paint) in listOf(half to line, -half to line, half + fe to soft, -half - fe to soft)) {
+        val px = w / 2 - sin(a).toFloat() * off; val py = cy + cos(a).toFloat() * off
+        val dx = cos(a).toFloat() * w; val dy = sin(a).toFloat() * w
+        canvas.drawLine(px - dx, py - dy, px + dx, py + dy, paint)
+      }
+    }
+
+    override fun onTouchEvent(ev: MotionEvent): Boolean {
+      if (hideAll || locked || filter.bypass) return false
+      if (ev.actionMasked == MotionEvent.ACTION_DOWN || ev.actionMasked == MotionEvent.ACTION_MOVE) {
+        val i = Look.idx("focusY")
+        values = values.copyOf().also { it[i] = (ev.y / height).coerceIn(0f, 1f) }
+        pushLook()
+        return true
+      }
+      return ev.actionMasked == MotionEvent.ACTION_UP
+    }
+  }
+}

@@ -1,0 +1,61 @@
+import com.android.build.api.instrumentation.AsmClassVisitorFactory
+import com.android.build.api.instrumentation.ClassContext
+import com.android.build.api.instrumentation.ClassData
+import com.android.build.api.instrumentation.InstrumentationParameters
+import com.android.build.api.instrumentation.InstrumentationScope
+import org.objectweb.asm.ClassVisitor
+import org.objectweb.asm.MethodVisitor
+import org.objectweb.asm.Opcodes
+
+plugins { id("com.android.application") }
+
+/** Stream-key hygiene: reroute android.util.Log calls in RootEncoder (com.pedro.*) to no-op NoLog. */
+abstract class NoLogFactory : AsmClassVisitorFactory<InstrumentationParameters.None> {
+  override fun isInstrumentable(classData: ClassData) = classData.className.startsWith("com.pedro.")
+  override fun createClassVisitor(classContext: ClassContext, nextClassVisitor: ClassVisitor): ClassVisitor =
+    object : ClassVisitor(Opcodes.ASM9, nextClassVisitor) {
+      override fun visitMethod(access: Int, name: String?, desc: String?, sig: String?, ex: Array<out String>?): MethodVisitor =
+        object : MethodVisitor(Opcodes.ASM9, super.visitMethod(access, name, desc, sig, ex)) {
+          override fun visitMethodInsn(op: Int, owner: String, n: String, d: String, itf: Boolean) {
+            val swap = op == Opcodes.INVOKESTATIC && owner == "android/util/Log" &&
+              n in setOf("v", "d", "i", "w", "e", "wtf", "println")
+            super.visitMethodInsn(op, if (swap) "com/mominc/lbf/NoLog" else owner, n, d, itf)
+          }
+        }
+    }
+}
+
+androidComponents {
+  onVariants { v -> v.instrumentation.transformClassesWith(NoLogFactory::class.java, InstrumentationScope.ALL) {} }
+}
+
+android {
+  namespace = "com.mominc.lbf"
+  compileSdk = 37
+  defaultConfig {
+    applicationId = "com.mominc.littleboyfriend"
+    minSdk = 29
+    targetSdk = 37
+    versionCode = 1
+    versionName = "0.1.0"
+  }
+  buildTypes {
+    release {
+      // R8 strips android.util.Log everywhere (RootEncoder logs the stream key). See proguard-rules.pro.
+      isMinifyEnabled = true
+      proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+      // Release signing: see docs/BUILD.md (keystore lives outside the repo).
+    }
+  }
+  compileOptions {
+    sourceCompatibility = JavaVersion.VERSION_17
+    targetCompatibility = JavaVersion.VERSION_17
+  }
+}
+
+dependencies {
+  // Pinned: RootEncoder 2.8.1 == git cca548ab7942ab50d34dede272d5da90d46c6b67 (Apache-2.0)
+  implementation("com.github.pedroSG94.RootEncoder:library:2.8.1")
+  testImplementation("junit:junit:4.13.2")
+  testImplementation("org.json:json:20231013") // real org.json for JVM unit tests (android.jar stubs it)
+}
