@@ -1,4 +1,4 @@
-// Anime pass 0 (0.5 scale): horizontal cross-bilateral flatten of the held pose.
+// Shared base pass 0 (0.5 scale): horizontal cross-bilateral flatten of the held pose.
 uniform sampler2D uSrc;
 uniform vec2 uSize;
 varying vec2 vUv;

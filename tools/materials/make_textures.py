@@ -19,7 +19,7 @@ def flatten(im, strength=1.0, sigma=40, gain=1.6):
 
 # --- ambientCG (CC0) ---
 flatten(gray(R + 'ambientcg/Fabric034/Fabric034_1K-JPG_Color.jpg'), gain=3.0).save(OUT + 'felt_fiber.png')
-flatten(gray(R + 'ambientcg/Clay005/Clay005_1K-JPG_Displacement.jpg'), gain=4.0, sigma=30).save(OUT + 'clay_micro.png')
+flatten(gray(R + 'ambientcg/Clay005/Clay005_1K-JPG_Displacement.jpg'), gain=2.2, sigma=12).save(OUT + 'clay_micro.png')
 flatten(gray(R + 'ambientcg/Paper001/Paper001_1K-JPG_Displacement.jpg'), gain=3.0, sigma=24).save(OUT + 'paper_tooth.png')
 
 # --- spite/cross-hatching (MIT): 6 nested tonal tiles packed 3 per RGB texture ---
@@ -35,8 +35,8 @@ def tile_noise(n, k):
     return np.asarray(Image.fromarray((a * 255).astype(np.uint8)).resize((n, n), Image.BICUBIC), np.float32) / 255
 # horizontal streaks: stretch noise 24:1 horizontally, add fine bristles
 st = np.zeros((N, N), np.float32)
-for k, w in ((2, .5), (4, .3), (8, .2)):
-    a = rng.random((N // k, N // 48)).astype(np.float32)
+for k, w in ((2, .45), (4, .3), (8, .25)):
+    a = rng.random((N // k, N // 12)).astype(np.float32)
     st += w * np.asarray(Image.fromarray((a * 255).astype(np.uint8)).resize((N, N), Image.BICUBIC), np.float32) / 255
 st = (st - st.mean()) / (st.std() + 1e-6)
 Image.fromarray((np.clip(0.5 + st * 0.18, 0, 1) * 255).astype(np.uint8)).save(OUT + 'brush.png')
@@ -54,7 +54,7 @@ for (cx, cy, r, rot) in ((120, 130, 86, .5), (380, 90, 70, -.3), (300, 380, 92, 
             ang = np.arctan2(v, u)
             ridge = np.sin((d + 6 * np.sin(ang * 2 + d * .05)) * 0.62)
             mask = np.clip(1 - (d / r) ** 2.5, 0, 1)
-            fp += mask * ridge * 0.22
+            fp += mask * ridge * 0.16
 fp += (rng.random((N, N)).astype(np.float32) - .5) * .03
 Image.fromarray((np.clip(fp, 0, 1) * 255).astype(np.uint8)).filter(ImageFilter.GaussianBlur(0.8)).save(OUT + 'fingerprints.png')
 print('ok')

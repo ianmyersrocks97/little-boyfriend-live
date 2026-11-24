@@ -1,4 +1,4 @@
-// Anime pass 1 (0.5 scale): vertical cross-bilateral, guided by the sharp source so edges stay put.
+// Shared base pass 1 (0.5 scale): vertical cross-bilateral, guided by the sharp source so edges stay put.
 uniform sampler2D uSrc;
 uniform sampler2D uPass0;
 uniform vec2 uSize;
