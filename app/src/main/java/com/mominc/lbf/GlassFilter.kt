@@ -68,6 +68,9 @@ class GlassFilter : BaseFilterRender() {
    * or bypass is on, the callback is simply not called: callers keep their own timeout.
    */
   fun captureReference(cb: (IntArray?, Int, Int) -> Unit) { refReq.set(cb) }
+  private val recolorReq = AtomicReference<Triple<String, android.graphics.Bitmap, android.graphics.Bitmap>?>(null)
+  /** Live material-colour swap of the resident frame textures (any thread; applied on the next GL tick; ignored if [id] is not resident). */
+  fun swapFrame(id: String, frame: android.graphics.Bitmap, blur: android.graphics.Bitmap) { recolorReq.set(Triple(id, frame, blur)) }
   fun offerScene(a: SceneAsset) { pending.getAndSet(a)?.release() }
 
   private class Prog(val id: Int) {
@@ -155,6 +158,9 @@ class GlassFilter : BaseFilterRender() {
     var trial = false
     pending.getAndSet(null)?.let { a ->
       if (snap != null && a.revision == snap.rev) { trial = uploadScene(a) } else a.release()
+    }
+    recolorReq.getAndSet(null)?.let { (id, f, b) ->
+      if (id == frameId && frameTex[0] != 0) { glDeleteTextures(2, frameTex, 0); frameTex[0] = uploadTex(f); frameTex[1] = uploadTex(b) }
     }
     if (frameTex[0] != 0 && frameWanted == null) dropFrame()      // style switched to a procedural one
     val frameMode = frameWanted != null

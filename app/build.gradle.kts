@@ -63,6 +63,7 @@ dependencies {
   implementation("androidx.media3:media3-transformer:1.8.0")
   implementation("androidx.media3:media3-effect:1.8.0")
   implementation("androidx.media3:media3-common:1.8.0")
+  implementation("androidx.core:core:1.8.0") // WindowInsetsCompat (already in the dependency graph; now explicit)
   // Pinned: ONNX Runtime Android 1.28.0 (MIT) -- local surround generation (MI-GAN). Full build, arm64-v8a + x86_64 only via abiFilters.
   implementation("com.microsoft.onnxruntime:onnxruntime-android:1.28.0")
   testImplementation("junit:junit:4.13.2")
