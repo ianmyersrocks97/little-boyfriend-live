@@ -49,6 +49,9 @@ class GlassFilter : BaseFilterRender() {
   @Volatile var tintStrength = 1f
   /** Parallax strength 0..1.5. */
   @Volatile var moveStrength = 1f
+  /** Miniature depth layers (independent zoom + shape-aware wall/shadow/edge blur). false = previous rigid frame+camera zoom. */
+  @Volatile var depthOn = true
+  @Volatile var dp = DepthParams()
   /** Debug: false = never use the blurred frame. */
   @Volatile var frameBlurOn = true
   /** Re-lock the AR pose to where the phone points now (calibration). */
@@ -96,11 +99,14 @@ class GlassFilter : BaseFilterRender() {
 
   private var sceneTex = 0
   // photo frame textures (sharp, blurred, mask) cached by id; a rescan of the same id never touches them
-  private val frameTex = IntArray(3)
+  private val frameTex = IntArray(4)      // sharp, blurred, mask, sdf (0 = none)
   private var frameId: String? = null
   private var frameLayout: FrameLayout? = null
   private var zM = 1f; private var zCx = 0.5f; private var zCy = 0.5f
   private var sceneIsFrame = false
+  private var depthUnits = false           // needs 9 fragment texture units (8 + sdf)
+  private val camSh = floatArrayOf(0f, 0f)
+  private var wZ = 1f; private var wCx = 0.5f; private var wCy = 0.5f; private var wShX = 0f; private var wShY = 0f; private var wReveal = 1f
   private var shiftX = 0f
   private var shiftY = 0f
   private var lastFrameNs = 0L
@@ -129,6 +135,7 @@ class GlassFilter : BaseFilterRender() {
     }
     initFBO(SW, SH, sf, sr, st)
     initFBO(RW, RH, rf, rr, rt)
+    depthUnits = IntArray(1).also { glGetIntegerv(GL_MAX_TEXTURE_IMAGE_UNITS, it, 0) }[0] >= 9
     // new GL context / surface: any old texture handle is invalid, readiness must be re-earned
     sceneTex = 0; sceneRev = -1; uploadedRev = -1; compositeRev = -1; failedRev = -1; frames = 0
     frameTex.fill(0); frameId = null; frameLayout = null; sceneIsFrame = false; shiftX = 0f; shiftY = 0f; lastFrameNs = 0L
@@ -165,6 +172,10 @@ class GlassFilter : BaseFilterRender() {
     var o = if (snap != null) RevealMath.sample(snap, nowMs) else Optics(1f, 1f)
     val sceneOk = sceneLive && snap != null && (sceneRev == snap.rev || snap.state == VState.REACQUIRING)
     if (!sceneOk) o = Optics(1f, 1f)     // never expose a missing or stale surround; stay frosted
+    val fl = frameLayout
+    val depthMode = depthOn && depthUnits && frameMode && fl != null && frameTex[3] != 0
+    val depthMs = if (!sceneOk || snap == null) 0f else if (snap.state == VState.REVEALING) (nowMs - snap.t.revealStartMs).toFloat() else 1e6f
+    if (depthMode && sceneOk && snap?.state == VState.REVEALING) o = Optics(o.scale, DepthMath.value(dp.blur, depthMs) / DepthMath.BLUR_START_PX)   // 34 px -> 0, independent of the camera zoom
     // AR hold zone: sharp inside safeDeg of the locked pose, blurs out completely by limitDeg (coordinator rescans past it)
     val held = sceneOk && (snap?.state == VState.REVEALING || snap?.state == VState.FOCUSED)
     val pz = if (held) pose else null
@@ -176,14 +187,14 @@ class GlassFilter : BaseFilterRender() {
 
     val fScale = co?.cfg?.scale ?: 0.60f
     // frame parallax: pose offset as a fraction of the safe zone -> soft-clamped shift inside the frame's reserve, smoothed on this thread
-    val fl = frameLayout
     if (frameMode && fl != null) {
       val dt = if (lastFrameNs == 0L) 0f else ((nowNs - lastFrameNs) / 1e9f).coerceAtMost(0.1f)
       lastFrameNs = nowNs
       val vw = fl.u1 - fl.u0; val vh = 1f / FrameMath.OVERSCAN
       val tx = if (pz != null) FrameMath.shift((pz.yaw / safe).coerceIn(-1.5f, 1.5f), FrameMath.reserve((fl.u0 + fl.u1) / 2, vw), moveStrength, FrameMath.SIGN_X) else 0f
       val ty = if (pz != null) FrameMath.shift((pz.pitch / safe).coerceIn(-1.5f, 1.5f), FrameMath.reserve(0.5f, vh), moveStrength, FrameMath.SIGN_Y) else 0f
-      shiftX = FrameMath.smooth(shiftX, tx, dt, PARALLAX_TAU); shiftY = FrameMath.smooth(shiftY, ty, dt, PARALLAX_TAU)
+      val tau = if (depthMode) DepthMath.PARALLAX_TAU else PARALLAX_TAU
+      shiftX = FrameMath.smooth(shiftX, tx, dt, tau); shiftY = FrameMath.smooth(shiftY, ty, dt, tau)
     }
     // frame zoom-out: photo + frame pull back together from the aperture centre (see FrameMath.revealZoom)
     zM = 1f; zCx = 0.5f; zCy = 0.5f
@@ -194,17 +205,36 @@ class GlassFilter : BaseFilterRender() {
       zCx = FrameMath.zoomCentre(zM, ms, 0.5f + (fl.cx - (fl.u0 + fl.u1) / 2) / fvx)
       zCy = FrameMath.zoomCentre(zM, ms, 0.5f + (fl.cy - 0.5f) / fvy)
     }
+    var camZ = zM; var camCx = zCx; var camCy = zCy
+    camSh[0] = 0f; camSh[1] = 0f
+    if (depthMode && fl != null) {
+      // Layers zoom independently about the aperture centre (output space); at the end every layer is its neutral crop.
+      val fvx = fl.u1 - fl.u0; val fvy = 1f / FrameMath.OVERSCAN
+      val ax = 0.5f + (fl.cx - (fl.u0 + fl.u1) / 2) / fvx; val ay = 0.5f + (fl.cy - 0.5f) / fvy
+      val apW = 2f * fl.rx / fvx
+      val capW = DepthMath.PARALLAX_CAP * minOf(2f * fl.rx, 2f * fl.ry * fl.h / fl.w)
+      zM = DepthMath.value(dp.rim, depthMs); zCx = DepthMath.anchorCentre(zM, ax); zCy = DepthMath.anchorCentre(zM, ay)
+      wZ = DepthMath.value(dp.wall, depthMs); wCx = DepthMath.anchorCentre(wZ, ax); wCy = DepthMath.anchorCentre(wZ, ay)
+      wReveal = DepthMath.revealMul(DepthMath.progress(dp.wall, depthMs))
+      wShX = DepthMath.wallShift(shiftX, capW); wShY = DepthMath.wallShift(shiftY, capW * fl.w / fl.h)
+      val tr = DepthMath.camTravel(apW)
+      camZ = DepthMath.cameraCover(tr) * DepthMath.value(dp.cam, depthMs)
+      camCx = DepthMath.anchorCentre(camZ, ax); camCy = DepthMath.anchorCentre(camZ, ay)
+      camSh[0] = DepthMath.camShift(-shiftX / fvx, tr); camSh[1] = DepthMath.camShift(-shiftY / fvy, tr)
+    }
     if (trial) {
       // trial composite: the full scene visible, through the real shader path, before any reveal may start
       while (glGetError() != GL_NO_ERROR) { }
+      val cs = camSh.copyOf(); camSh.fill(0f)
       if (frameMode) composePass(fScale, true, fScale, 1f, 0.5f, 0.5f) else composePass(1f / sceneScale, true)
+      cs.copyInto(camSh)
       if (glGetError() == GL_NO_ERROR) compositeRev = sceneRev else failedRev = sceneRev
     }
-    if (frameMode) composePass(o.scale, sceneOk, fScale, zM, zCx, zCy) else composePass(o.scale, sceneOk)
+    if (frameMode) composePass(o.scale, sceneOk, fScale, camZ, camCx, camCy) else composePass(o.scale, sceneOk)
 
     // --- frosted blur from cached downsampled levels (skipped when sharp)
     val f = if (o.defocus < 0.003f) 0f else o.defocus * levels
-    if (f > 0f) {
+    if (f > 0f || depthMode) {      // depth keeps a persistent camera edge blur, so the levels are always needed
       var src = ct[0]
       for (i in 0 until levels) {
         val w = lvW[i]; val h = lvH[i]
@@ -235,6 +265,17 @@ class GlassFilter : BaseFilterRender() {
         val st = tintStrength.coerceIn(0f, 1f)
         val tintOn = st > 0f && (hue != 0f || sat != 1f || light != 0f)
         glUniform4f(p.u("uTint"), Math.toRadians(hue.toDouble()).toFloat(), sat.coerceIn(0f, 2f), light.coerceIn(-0.5f, 0.5f), if (tintOn) st else 0f)
+        glUniform1f(p.u("uDp"), if (depthMode) 1f else 0f)
+        if (depthMode) {
+          val d = dp; val ps = minOf(width, height) / 720f
+          val apShort = minOf(2f * fl.rx, 2f * fl.ry * fl.h / fl.w)
+          val capW = DepthMath.PARALLAX_CAP * apShort
+          bindTex(p, "fD", 8, frameTex[3])
+          glUniform1f(p.u("uWz"), wZ); glUniform2f(p.u("uWc"), wCx, wCy); glUniform2f(p.u("uWsh"), wShX, wShY)
+          glUniform4f(p.u("uDa"), d.wallDepth, 0.5f * d.edgeBlurPx * ps, d.edgeFall, capW / apShort + 0.02f)
+          glUniform4f(p.u("uDb"), d.contact, d.contactFall, d.vignette, d.vignetteFall)
+          glUniform4f(p.u("uDc"), apShort, fl.w.toFloat() / fl.h, wReveal, DepthMath.rimBlend(d.rimDefocusPx, fl.u1 - fl.u0) * on)
+        }
       }
     }
     glActiveTexture(GL_TEXTURE0)
@@ -283,10 +324,10 @@ class GlassFilter : BaseFilterRender() {
   private fun uploadFrame(a: SceneAsset, fs: FrameSet): Boolean {
     while (glGetError() != GL_NO_ERROR) { }
     if (frameId != fs.id || frameTex[0] == 0) {
-      val nt = IntArray(3)
-      nt[0] = uploadTex(fs.frame); nt[1] = uploadTex(fs.blur); nt[2] = uploadTex(fs.mask)
-      if (glGetError() != GL_NO_ERROR) { glDeleteTextures(3, nt, 0); failedRev = a.revision; return false }
-      if (frameTex[0] != 0) glDeleteTextures(3, frameTex, 0)
+      val nt = IntArray(4)
+      nt[0] = uploadTex(fs.frame); nt[1] = uploadTex(fs.blur); nt[2] = uploadTex(fs.mask); nt[3] = fs.sdf?.let { uploadTex(it) } ?: 0
+      if (glGetError() != GL_NO_ERROR) { glDeleteTextures(4, nt, 0); failedRev = a.revision; return false }
+      if (frameTex[0] != 0) glDeleteTextures(4, frameTex, 0)
       nt.copyInto(frameTex); frameId = fs.id; frameLayout = fs.layout
     }
     if (sceneTex != 0) { glDeleteTextures(1, intArrayOf(sceneTex), 0); sceneTex = 0 }
@@ -317,7 +358,7 @@ class GlassFilter : BaseFilterRender() {
   private var parY = 0f
 
   private fun dropFrame() {
-    if (frameTex[0] != 0) glDeleteTextures(3, frameTex, 0)
+    if (frameTex[0] != 0) glDeleteTextures(4, frameTex, 0)
     frameTex.fill(0); frameId = null; frameLayout = null
     if (sceneIsFrame) { sceneIsFrame = false; sceneRev = -1 }
   }
@@ -350,6 +391,7 @@ class GlassFilter : BaseFilterRender() {
       glUniform1f(p.u("uK"), GLASS_K)
       glUniform1f(p.u("uR2Max"), 0.25f * aspect * aspect + 0.25f)
       glUniform1f(p.u("uHas"), if (hasScene && !frame) 1f else 0f)
+      glUniform2f(p.u("uCamSh"), camSh[0], camSh[1])
       glUniform2f(p.u("uPar"), parX, -parY)          // scene coords are top-down: aiming up pulls the near surround down
     }
   }
@@ -450,7 +492,7 @@ precision highp float;
 uniform sampler2D uLive; uniform sampler2D uScene;
 uniform vec2 uC; uniform vec2 uCz;
 uniform float uS, uZ, uAspect, uK, uR2Max, uHas;
-uniform vec2 uPar; uniform float uFrame;
+uniform vec2 uPar; uniform float uFrame; uniform vec2 uCamSh;
 varying vec2 v;
 void main() {
   vec2 o = vec2(v.x, 1.0 - v.y);
@@ -459,7 +501,7 @@ void main() {
   float f = 1.0 + uK * (dot(da, da) - uR2Max);      // <= 1 everywhere: pulls samples inward, never out of the picture
   vec2 op = 0.5 + d * f;
   if (uFrame > 0.5) {                                // photo-frame mode: live fills the window; rigid zoom-out about uCz (shared with the frame lookup in FINAL_FRAG)
-    vec2 fl = uCz + (op - 0.5) / uZ;
+    vec2 fl = uCz + (op - 0.5) / uZ - uCamSh;       // camera layer: own zoom + small synthetic parallax (uCamSh = 0 without depth)
     gl_FragColor = vec4(texture2D(uLive, vec2(fl.x, 1.0 - fl.y)).rgb, 1.0);
     return;
   }
@@ -486,6 +528,10 @@ uniform float uF, uD, uAspect, uFr;
 uniform vec2 uFc, uFv, uFsh, uBl, uZc;
 uniform float uZ;
 uniform vec4 uAp, uTint;
+uniform sampler2D fD;
+uniform float uDp, uWz;
+uniform vec2 uWc, uWsh;
+uniform vec4 uDa, uDb, uDc;   // Da: wallDepth, edge sigma px, edge fall, hide | Db: contact, fall, vignette, fall | Dc: apShort, W/h, reveal, rimBlend
 varying vec2 v;
 vec3 rgb2hsv(vec3 c) {
   vec4 K = vec4(0.0, -1.0 / 3.0, 2.0 / 3.0, -1.0);
@@ -510,21 +556,46 @@ vec4 recolor(vec4 pm, float m) {
   rgb = mix(rgb, hsv2rgb(hsv), m * uTint.w);
   return vec4(rgb * pm.a, pm.a);
 }
+const float DR = 0.2;                                             // SDF range, frame widths (DepthMath.SDF_RANGE)
+float sig2f(float s) { return s < 6.4 ? s / 6.4 : min(4.0, 1.0 + log2(s / 6.4)); }   // DepthMath.sigmaToF
 void main() {
-  vec3 c;
-  if (uF < 1.0) c = mix(texture2D(s0, v).rgb, texture2D(s1, v).rgb, uF);
-  else if (uF < 2.0) c = mix(texture2D(s1, v).rgb, texture2D(s2, v).rgb, uF - 1.0);
-  else if (uF < 3.0) c = mix(texture2D(s2, v).rgb, texture2D(s3, v).rgb, uF - 2.0);
-  else c = mix(texture2D(s3, v).rgb, texture2D(s4, v).rgb, uF - 3.0);
-  c = mix(c, vec3(0.88, 0.90, 0.93), 0.14 * uD);                 // frosted-glass lift
   vec2 o = vec2(v.x, 1.0 - v.y);
+  bool dep = uFr > 0.5 && uDp > 0.5;
+  vec2 fw = vec2(0.0); vec3 sd = vec3(0.5); float dw = 1.0, dIn = 1.0, f = uF;
+  if (dep) {
+    // wall layer: own zoom + pose shift; dw = signed distance inside the opening (aperture short-side units), dIn = inside the recessed inner boundary
+    fw = uFc + (uWc + (o - 0.5) / uWz - 0.5) * uFv + uWsh;
+    sd = texture2D(fD, fw).rgb;
+    dw = (sd.r - 0.5) * 2.0 * DR / uDc.x;
+    dIn = dw - uDa.x;
+    f = max(f, sig2f(uDa.y * (1.0 - smoothstep(0.0, uDa.z, dIn))));   // camera inner-edge blur: max with transition/hold blur, never stacked
+  }
+  vec3 c;
+  if (f < 1.0) c = mix(texture2D(s0, v).rgb, texture2D(s1, v).rgb, f);
+  else if (f < 2.0) c = mix(texture2D(s1, v).rgb, texture2D(s2, v).rgb, f - 1.0);
+  else if (f < 3.0) c = mix(texture2D(s2, v).rgb, texture2D(s3, v).rgb, f - 2.0);
+  else c = mix(texture2D(s3, v).rgb, texture2D(s4, v).rgb, f - 3.0);
+  c = mix(c, vec3(0.88, 0.90, 0.93), 0.14 * uD);                 // frosted-glass lift
   vec2 da = (o - 0.5) * vec2(uAspect, 1.0);
   c *= 1.0 - 0.14 * smoothstep(0.30, 0.62, length(da));            // gentle vignette (scene only)
+  if (dep) {
+    float contact = uDb.x * uDc.z * exp(-max(dIn, 0.0) / uDb.y);
+    float vig = uDb.z * uDc.z * (1.0 - smoothstep(0.0, uDb.w, dIn));
+    c *= clamp((1.0 - contact) * (1.0 - vig), 0.0, 1.0);          // contact shadow + aperture vignette on the camera only
+    // inner wall: rim material projected along the SDF normal, shaded by depth and a fixed upper-left key; extends [hide] under the rim
+    vec2 nr = sd.gb * 2.0 - 1.0; nr /= max(length(nr), 1e-3);
+    vec2 pe = fw - vec2(nr.x, nr.y * uDc.y) * (max(dw, 0.0) * uDc.x + 0.012);
+    vec4 wr = recolor(texture2D(fS, pe), texture2D(fM, pe).r);
+    float lit = 0.75 + 0.25 * dot(nr, vec2(-0.5, -0.85));
+    vec3 wc = wr.rgb / max(wr.a, 1e-3) * mix(0.95, 0.35, clamp(dw / max(uDa.x, 1e-3), 0.0, 1.0)) * lit;
+    float wa = (1.0 - smoothstep(uDa.x * 0.75, uDa.x, dw)) * smoothstep(-uDa.w - 0.02, -uDa.w, dw);
+    c = mix(c, wc, wa);
+  }
   if (uFr > 0.5) {
     // frame: top-down uv with neutral view + parallax shift (bitmap rows are top-down, so no v flip here)
     vec2 fu = uFc + (uZc + (o - 0.5) / uZ - 0.5) * uFv + uFsh;
     float ad = length((fu - uAp.xy) / uAp.zw);
-    float b = mix(uBl.y, uBl.x, smoothstep(1.0, 1.8, ad));
+    float b = mix(dep ? uDc.w : uBl.y, uBl.x, smoothstep(1.0, 1.8, ad));
     vec3 mk = texture2D(fM, fu).rgb;
     vec4 fg = mix(recolor(texture2D(fS, fu), mk.r), recolor(texture2D(fB, fu), mk.g), b);
     c = fg.rgb + c * (1.0 - fg.a);

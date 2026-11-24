@@ -96,6 +96,32 @@ def prep_alpha_rgb(name, cfg):
     return frame, ap
 
 
+SDF_RANGE = 0.20      # +-frame widths -> 0..1 (DepthMath.SDF_RANGE)
+SDF_DOWN = 4
+
+
+def aperture_sdf(name, cfg):
+    """Aperture signed distance (+inside, frame-width units) + inward normal, 1/4 res, RGB: R=0.5+sd/(2*range), GB=0.5+n/2.
+    RGBA sources: computed on the FULL uncropped alpha (off-screen continuity), then cropped. Cardboard: the cropped dark region."""
+    crop = cfg['crop']
+    im = Image.open(os.path.join(SRC, cfg['src'] + '.png'))
+    if cfg['rgba']:
+        ap = aperture_rgba(np.array(im.convert('RGBA'))[..., 3].astype(np.float32))
+    else:
+        rgb = np.array(im.convert('RGB')).astype(np.float32)[:crop]
+        ap = aperture_dark(rgb)
+        ap[crop:] = False
+    W = ap.shape[1]
+    sd = np.where(ap, ndi.distance_transform_edt(ap) - 0.5, -(ndi.distance_transform_edt(~ap) - 0.5)).astype(np.float32)[:crop]
+    g = ndi.gaussian_filter(sd, 2.0)
+    gy, gx = np.gradient(g)
+    n = np.hypot(gx, gy) + 1e-6
+    ch = [0.5 + sd / W / (2 * SDF_RANGE), 0.5 + gx / n / 2, 0.5 + gy / n / 2]
+    u8 = lambda x: np.clip(np.rint(x * 255), 0, 255).astype(np.uint8)
+    img = Image.fromarray(np.dstack([u8(c) for c in ch]), 'RGB')
+    return img.resize((W // SDF_DOWN, crop // SDF_DOWN), Image.BILINEAR)
+
+
 def blur_frame(frame):
     W = frame.shape[1]
     s = BLUR_SIGMA_FRAC * W
@@ -182,6 +208,7 @@ def build(name, cfg, qa):
                notes='straight alpha, aperture alpha 0; blur sigma=%.1fpx premultiplied; vertical reserve=(1-1/%.2f)/2; '
                      'mask R=sharp material, G=blurred' % (sigma, OVERSCAN))
     json.dump(lay, open(os.path.join(d, 'layout.json'), 'w'), indent=1)
+    aperture_sdf(name, cfg).save(os.path.join(d, 'sdf.png'), optimize=True)
     sz = {f: os.path.getsize(os.path.join(d, f)) for f in ('frame.webp', 'blur.webp', 'mask.png', 'layout.json')}
     print(name, 'crop', cfg['crop'], 'size', W, h, 'aperture bbox px', (x0, y0, x1, y1), lay['aperture'],
           'reserveX %.4f (%.0f px)' % (res, res * W), sz)
@@ -291,6 +318,12 @@ def qa_frame(name, cfg, frame, bl, m, lay):
 
 
 def main():
+    if '--sdf-only' in sys.argv:       # depth masks only; leaves frame/blur/mask/layout byte-identical
+        for n, c in FRAMES.items():
+            f = os.path.join(OUT, n, 'sdf.png')
+            aperture_sdf(n, c).save(f, optimize=True)
+            print(n, 'sdf.png', os.path.getsize(f), 'bytes')
+        return
     qa = '--no-qa' not in sys.argv
     tot = {}
     for n, c in FRAMES.items():

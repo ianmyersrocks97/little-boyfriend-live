@@ -159,6 +159,7 @@ class MainActivity : Activity(), ConnectChecker {
     if (sceneModel == SceneModel.SMALL && !models.installed(Models.SMALL) && models.unmetered()) models.download(Models.SMALL) { vf.useSource(sourceFor(sceneModel), vfConfig()) }
     revealSec = prefs.getFloat("revealSec", 8f); stabSec = prefs.getFloat("stabSec", 2f); sceneScale = prefs.getFloat("sceneScale", 0.60f)
     holdDeg = prefs.getFloat("holdDeg", 15f); depthAmt = prefs.getFloat("depthAmt", 0.6f); glass.depth = depthAmt
+    glass.depthOn = prefs.getBoolean("depthLayers", true); glass.dp = DepthParams.loadFrom { k, d -> prefs.getFloat(k, d) }
     voiceOn = prefs.getBoolean("voiceOn", false)
     voiceSpeech = prefs.getBoolean("voiceSpeech", false)
     voiceOct = VoiceMath.snap(prefs.getFloat("voiceOct", VoiceMath.OCT_DEFAULT), VoiceMath.OCT_MIN, VoiceMath.OCT_MAX)
@@ -666,6 +667,18 @@ class MainActivity : Activity(), ConnectChecker {
           panel.addView(HorizontalScrollView(this).apply { addView(fr) })
           panel.addView(toggle("Frame blur (debug)", glass.frameBlurOn) { glass.frameBlurOn = it })
           panel.addView(toggle("Tilt-shift (debug)", !filter.bypass) { filter.bypass = !it })
+          panel.addView(label("Depth (layer zoom, wall, shadow)"))
+          panel.addView(toggle("Depth layers (off = old rigid zoom)", glass.depthOn) { glass.depthOn = it; prefs.edit().putBoolean("depthLayers", it).apply() })
+          fun dpSet(n: DepthParams) { glass.dp = n; prefs.edit().also { e -> n.saveTo { k, v -> e.putFloat(k, v) } }.apply() }
+          panel.addView(slider("Camera start scale", 1f, 1.8f, glass.dp.camStart) { dpSet(glass.dp.copy(camStart = it)) })
+          panel.addView(slider("Rim start scale", 1f, 1.25f, glass.dp.rimStart) { dpSet(glass.dp.copy(rimStart = it)) })
+          panel.addView(slider("Camera delay ms", 0f, 300f, glass.dp.camDelayMs) { dpSet(glass.dp.copy(camDelayMs = it)) })
+          panel.addView(slider("Camera zoom ms", 300f, 1600f, glass.dp.camDurMs) { dpSet(glass.dp.copy(camDurMs = it)) })
+          panel.addView(slider("Inner wall depth", 0f, 0.15f, glass.dp.wallDepth) { dpSet(glass.dp.copy(wallDepth = it)) })
+          panel.addView(slider("Contact shadow", 0f, 0.85f, glass.dp.contact) { dpSet(glass.dp.copy(contact = it)) })
+          panel.addView(slider("Aperture vignette", 0f, 0.75f, glass.dp.vignette) { dpSet(glass.dp.copy(vignette = it)) })
+          panel.addView(slider("Camera edge blur px", 0f, 48f, glass.dp.edgeBlurPx) { dpSet(glass.dp.copy(edgeBlurPx = it)) })
+          panel.addView(slider("Rim defocus px", 0f, 24f, glass.dp.rimDefocusPx) { dpSet(glass.dp.copy(rimDefocusPx = it)) })
         }
         panel.addView(slider("Reveal duration s", 3f, 12f, revealSec) { revealSec = it; prefs.edit().putFloat("revealSec", it).apply(); applyVf() })
         panel.addView(slider("Final scene scale (live area)", 0.45f, 0.85f, sceneScale) { sceneScale = it; prefs.edit().putFloat("sceneScale", it).apply(); applyVf() })

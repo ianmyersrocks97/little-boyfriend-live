@@ -17,7 +17,8 @@ class FrameLayout(
 )
 
 /** Decoded frame assets. Owned by [PhotoFrameSource]'s cache: never recycled by GL, so a rescan can reuse it. */
-class FrameSet(val id: String, val frame: Bitmap, val blur: Bitmap, val mask: Bitmap, val layout: FrameLayout)
+/** [sdf] = optional 1/4-res aperture signed-distance + normal (prep_frames.py); null disables the depth layers for this frame. */
+class FrameSet(val id: String, val frame: Bitmap, val blur: Bitmap, val mask: Bitmap, val layout: FrameLayout, val sdf: Bitmap? = null)
 
 /**
  * Photo-frame surround: app/src/main/assets/frames/<id>/{frame.webp, blur.webp, mask.png, layout.json}.
@@ -57,7 +58,8 @@ class PhotoFrameSource(private val ctx: Context) : SceneSource {
       ap.getDouble("rx").toFloat(), ap.getDouble("ry").toFloat(), nu.getDouble("u0").toFloat(), nu.getDouble("u1").toFloat())
     val frame = bmp("frame.webp", true); val blur = bmp("blur.webp", true); val mask = bmp("mask.png", false)
     check(blur.width == frame.width && blur.height == frame.height && mask.width == frame.width && mask.height == frame.height) { "size mismatch" }
-    return FrameSet(id, frame, blur, mask, layout)
+    val sdf = runCatching { bmp("sdf.png", false) }.getOrNull()
+    return FrameSet(id, frame, blur, mask, layout, sdf)
   }
 
   companion object { private const val CACHE = 2 }
