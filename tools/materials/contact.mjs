@@ -80,6 +80,7 @@ results.stability = await page.evaluate(([u, ids]) => H.stability(u, ids, 720, 1
 results.timing1080 = await page.evaluate(([u, ids]) => H.timing(u, ids, 1080, 1920, 30), [photo, mid]);
 results.temporal = {};
 for (const [n, urls] of Object.entries(seqs)) results.temporal[n] = await page.evaluate(([u, ids]) => H.temporal(u.map(x => location.origin + x), ids, 720, 1280), [urls, mid]);
+for (const sg of [3, 8]) results.temporal['noise_sigma' + sg + '_pose_p3'] = await page.evaluate(([u, sg, ids]) => H.temporalNoise(u, sg, ids, 720, 1280), [base + rel(join(RES, 'photos/p3_woman_phone.jpg')), sg, mid]);
 writeFileSync(join(OUT, 'results.json'), JSON.stringify(results, null, 1));
 console.log(JSON.stringify({stability: results.stability, timing: results.timing1080, temporal: results.temporal}, null, 1));
 await browser.close(); srv.close();

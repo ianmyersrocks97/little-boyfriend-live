@@ -117,7 +117,7 @@
   {
    "id": "paper_cutout",
    "name": "Paper Cutout",
-   "status": "candidate",
+   "status": "ship",
    "passes": [
     {
      "frag": "base_h.glsl",
