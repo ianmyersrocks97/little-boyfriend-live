@@ -1,3 +1,6 @@
+#ifdef GL_FRAGMENT_PRECISION_HIGH
+precision highp float;   // screen-space tile/grid coordinates need fp32 (mediump = fp16 on most phones)
+#endif
 // Wool Felt: 6 soft tonal bands (chroma kept), edge-selective fuzz (3 taps displaced by the fibre atlas),
 // fibre tone modulation + soft fibre shadow at two scales; fibre strength drops on fine detail (eyes, teeth). No ink.
 uniform sampler2D uPass1;

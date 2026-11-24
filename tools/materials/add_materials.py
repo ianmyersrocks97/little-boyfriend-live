@@ -10,7 +10,7 @@ M = [
  ("soft_pixel", "Soft Pixel", "ship", [{"frag": "soft_pixel.glsl", "scale": 1.0}], []),
  ("clay", "Claymation", "candidate", strong + [{"frag": "clay.glsl", "scale": 1.0}], ["textures/clay_micro.png", "textures/fingerprints.png"]),
  ("felt", "Wool Felt", "candidate", base + [{"frag": "felt.glsl", "scale": 1.0}], ["textures/felt_fiber.png"]),
- ("paper_cutout", "Paper Cutout", "candidate", base + [{"frag": "paper_cutout.glsl", "scale": 1.0}], ["textures/paper_tooth.png"]),
+ ("paper_cutout", "Paper Cutout", "ship", base + [{"frag": "paper_cutout.glsl", "scale": 1.0}], ["textures/paper_tooth.png"]),
  ("printed_comic", "Printed Comic", "candidate", base + [{"frag": "printed_comic.glsl", "scale": 1.0}], ["textures/paper_tooth.png"]),
  ("gouache", "Painted World", "candidate", base + [{"frag": "gouache.glsl", "scale": 1.0}], ["textures/brush.png"]),
  ("crosshatch_ink", "Crosshatch Ink", "candidate", [{"frag": "graphite_blur.glsl", "scale": 0.5}, {"frag": "crosshatch_ink.glsl", "scale": 1.0}],

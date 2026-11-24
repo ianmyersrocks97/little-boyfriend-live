@@ -1,0 +1,172 @@
+# Material Worlds: shader library research (MATERIAL LAB worker)
+
+Date 2026-11-24. Branch `w/materials-lab` off `w/materials` (3b186be live 0.9.0). Owner files: `app/src/main/assets/shaders/material/**`,
+`tools/materials/**`, this file, `docs/material_worlds/contact/`. No Kotlin/res/gradle touched.
+
+Ian's rule applied: acquire, audit, adapt, benchmark existing open-source GLSL first. What was reused vs written is in section 4 and in
+`shaders/material/NOTICE.md` (per file: repo, pinned commit, licence, copyright line).
+
+## 1. Result in one table
+
+All numbers: SwiftShader (CPU software GL under Chromium/ANGLE) on the dev PC, 1080x1920 output, 30 runs, `gl.finish()+readPixels` wall time.
+**These are NOT phone numbers.** They only rank relative cost (3 runs of the full harness gave +-25% on the absolute values). Real GPU time must come
+from the device (R-G).
+
+Flicker = mean absolute luma change (0..255) between consecutive frames of 16 frames sampled at 8 fps, inside regions where the SOURCE is static
+(8x8 block mean moves < 2.5 levels). `x` = material flicker / source flicker (below 1.0 = the material hides sensor noise, above 1.0 = it amplifies it).
+Sequences: `rtmp` = 16 frames of docs/evidence/rtmp-received.mp4 (85% static, H.264 noise); `noise3`/`noise8` = ONE static pose (CC0 photo p3) + independent
+gaussian sensor noise per frame, sigma 3 and 8 levels (a daylight and a dim-room sensor).
+
+| id | name | status | passes (scale) | ms @1080x1920 (SwiftShader) | held-pose repeat diff | flicker rtmp | flicker noise3 | flicker noise8 |
+|---|---|---|---|---|---|---|---|---|
+| original | Original | ship | 0 (exact bypass) | n/a | 0 | n/a | n/a | n/a |
+| anime_cel | Anime | **ship** | 3 (.5 .5 1) | 69-84 | 0 B | 0.24 (0.79x) | 0.69 (0.25x) | 1.27 (0.19x) |
+| graphite | Pencil | **ship** | 2 (.5 1) | 84-108 | 0 B | 0.48 (1.61x) | 2.23 (0.80x) | 5.16 (0.77x) |
+| soft_pixel | Soft Pixel | **ship** | 1 (1) | 53-70 | 0 B | 0.23 (0.76x) | 0.63 (0.23x) | 1.58 (0.24x) |
+| paper_cutout | Paper Cutout | **ship** | 3 (.5 .5 1) | 58-72 | 0 B | 0.23 (0.76x) | 0.67 (0.24x) | 1.26 (0.19x) |
+| clay | Claymation | candidate | 5 (.5 .5 .5 .5 1) | 148-183 | 0 B | 0.19 (0.62x) | 0.37 (0.13x) | 0.74 (0.11x) |
+| felt | Wool Felt | candidate | 3 (.5 .5 1) | 150-186 | 0 B | 0.19 (0.64x) | 0.51 (0.18x) | 1.00 (0.15x) |
+| printed_comic | Printed Comic | candidate | 3 (.5 .5 1) | 102-127 | 0 B | 0.16 (0.53x) | 0.68 (0.25x) | 1.34 (0.20x) |
+| gouache | Painted World | candidate | 3 (.5 .5 1) | 94-118 | 0 B | 0.21 (0.69x) | 0.46 (0.17x) | 0.97 (0.14x) |
+| crosshatch_ink | Crosshatch Ink (extra) | candidate | 2 (.5 1) | 84-106 | 0 B | 0.47 (1.56x) | 2.19 (0.78x) | 5.45 (0.82x) |
+| watercolor | Watercolor (extra) | candidate | 5 (.5 .5 .5 .5 1) | 115-144 | 0 B | 0.21 (0.69x) | 0.50 (0.18x) | 0.98 (0.15x) |
+| kuwahara_oil | Kuwahara Oil (extra) | candidate | 2 (.5 1) | 195-247 | 0 B | 0.27 (0.91x) | 0.77 (0.27x) | 1.45 (0.22x) |
+
+Source flicker for reference: rtmp 0.30, noise3 2.79, noise8 6.68. The emulator clip (`emulator-rec.mp4`) is a perfectly static synthetic room: 8 fps samples are
+byte-identical frames (flicker 0.0 for every material), so it proves nothing about temporal behaviour; it is only used as a still room source.
+All 12 materials: 0 differing bytes when the same pose is rendered twice (fixed `uSeed`, no per-display-frame animation).
+Compile: every pass compiles and links in a WebGL1 context and a WebGL2 context (both ANGLE/SwiftShader), mediump default + common.glsl prepended, 0 failures.
+
+Raw data: `docs/material_worlds/contact/results.json`. Reproduce: `node tools/materials/contact.mjs` (needs `D:/Repos/myr5-e2e` playwright, ffmpeg on PATH or `FFMPEG=`).
+
+### Contact sheets
+`docs/material_worlds/contact/sheet_<source>_720x1280.jpg` and `_1080x1920.jpg` (12 tiles each, labelled, IDENTICAL source frame per sheet; 6 columns x 2 rows; JPEG q78).
+Sources: `emulator`, `rtmp` (frames from docs/evidence videos, an empty emulated living room with a TV, no person) and five CC0 photos `p1..p5` (face, hands, room):
+
+| key | work | licence | URL |
+|---|---|---|---|
+| p1_smiling_pink_shirt | Smiling woman pink shirt.jpg, Joshua McKnight | CC0 (Wikimedia Commons) | https://commons.wikimedia.org/wiki/File:Smiling_woman_pink_shirt.jpg |
+| p2_man_mirror | Man taking whole body selfie in mirror..., Pittigrilli | CC0 | https://commons.wikimedia.org/wiki/File:Man_taking_whole_body_selfie_in_mirror_and_looking_strangely_due_to_status_of_high_concentration.jpg |
+| p3_woman_phone | Smiling woman with a phone (Unsplash).jpg, rawpixel.com | CC0 (as marked on Commons) | https://commons.wikimedia.org/wiki/File:Smiling_woman_with_a_phone_(Unsplash).jpg |
+| p4_woman_window | Smiling woman by a window (Unsplash NoRsyXmHGpI).jpg, Brooke Cagle | CC0 (as marked on Commons) | https://commons.wikimedia.org/wiki/File:Smiling_woman_by_a_window_(Unsplash_NoRsyXmHGpI).jpg |
+| p5_sitting_smiling | Sitting And Smiling (Unsplash).jpg, Brooke Cagle | CC0 (as marked on Commons) | https://commons.wikimedia.org/wiki/File:Sitting_And_Smiling_(Unsplash).jpg |
+
+Downloaded at 1800 px wide to `D:/Research/lbf-materials/photos/` (not committed). The two Unsplash-origin files are labelled CC0 on Commons; the original Unsplash page licence was not
+re-checked, so treat them as "CC0 per Commons" and do not redistribute outside this repo without that check.
+Sheets contain real people's faces from these CC0 photos only; no private camera footage was used or uploaded.
+
+## 2. Recommendation per material
+
+Rules used for `ship`: must pass the handoff section 3 "Reject if" column on the contact sheets AND have no unresolved technical risk I can see from a desktop. `ship` only means
+"selectable in release builds"; nothing here is a performance claim for a phone, and no blind identification test (handoff section 5) has been run: owner approval on the sheets is still
+the gate.
+
+| id | verdict | why |
+|---|---|---|
+| anime_cel | ship | Flat colour islands, 6 soft luma bands on the bilateral base, chroma kept (relight, never RGB-quantised), thin grey ink (0.20,0.19,0.23) only from the flattened base so skin/hair texture never reaches the line. Eyes stay readable on p1/p4/p5. Hair edges get a slightly thick ink ring on very dark hair (p1): the one thing to look at on device. Lowest flicker of the line-art looks (0.19x at sigma 8). |
+| graphite (Pencil) | ship | Reads as pencil on every source: XDoG-lite lines (`xdogRel`, only local dark ridges become lines, flat dark areas do not turn into solid black), 6 nested hatch tones from spite/cross-hatching, off-white paper tooth, grey graphite (0.20) not black. Highlights show paper. Watch: the line mask is a threshold, so it is the noisiest material: 1.6x source flicker on the compressed rtmp clip (but still 0.8x at sensor noise 3 and 8). Dark skin renders light because tone uses pow(luma, .72); that is a style choice to tune on device. |
+| soft_pixel | ship | 180x320 cells for 9:16 (row count follows the output aspect so cells stay square), grid anchored to the frame so it cannot move between poses, area-average 2x2 taps per cell, 0.7 ref-px soft cell edges, 24 level quantise, 2% in-cell shading. Cheapest ship look. Reads as pixel art, not a privacy mosaic, faces stay recognisable at 180 columns. 120/240 variants not built: change `CELLS_X`. |
+| paper_cutout | ship | 5 flat bands with a 1.5/3 ref-px offset shadow cast by lighter bands, paper tooth, no outline, no frame-wide drop shadow. A bit blotchy on faces (orange cheek patches on p1/p5) which is what cut paper does; promote only if the owner likes it on skin. |
+| felt | candidate | Fuzzy edge-selective boundary + soft fibre modulation reads as wool on shirts/backgrounds and keeps eyes. Risks left: bright flat backgrounds (white wall, sky) become grey speckle, the "random speckle" reject item, and there is no real felt reference/blind test. Fibre atlas is one CC0 felt (Fabric034), two scales. Needs a real wool swatch comparison (R-D). |
+| clay | candidate | Matte, soft-knee highlight compression, no ink, cavity+light shading cue limited to +-6%. Fingerprint whorls (sparse, 2800 ref-px period, only on flat mid-tone areas) are visible as concentric rings on large flat shirt areas on p5, which is exactly the "obvious fingerprint" risk. Smoothing is strongest here, so skin can look airbrushed (reject item). Needs the blind material test; consider dropping the fingerprint layer. |
+| printed_comic | candidate | Ink 2.5 ref-px + 45 degree halftone at 7 ref-px pitch, analytic AA. Strong and clearly "print". Not shippable yet: moire/compression behaviour of the dot grid is untested on the encoder (R-F), the whole image darkens on bright scenes (lifted once, still dim on p5), and 4.7 px dots at 720p are borderline. |
+| gouache | candidate | Opaque, no black, brush texture follows edge flow snapped to 45 degrees. On flat bright areas (shirt, wall) the streaks look like noise, and the angle blend leaves a visible seam near sharp luma gradients (face cheek on p3). Static so it cannot crawl, but fails "unstable blocks". |
+| crosshatch_ink (extra) | candidate | Pencil recipe in blue-black ink on cream paper, bolder line. Distinct and cheap (shares both Pencil passes' cost). Same flicker profile as Pencil. Good second "ink" option once Pencil ships. |
+| watercolor (extra) | candidate | Pastel wash + simplex-warped wet edges + pooled pigment at contours. Warp is still too visible on window frames/hands (double edge), and faces get slight nose/lip glitches. Needs smaller warp or edge-weighted warp. |
+| kuwahara_oil (extra) | candidate | Classic 4-sector Kuwahara (radius 3, 49 taps at half scale). Looks like paint and is the most expensive material by 2x (195-247 ms SwiftShader vs 53-186 for the rest). Smears facial detail, so matches the handoff's "heavy oil smears" reject; kept as the R-C comparison point only. |
+
+## 3. Library facts the native/web runtime must honour
+
+- Files: `materials.json` (generated from `tools/materials/add_materials.py`), `common.glsl`, 17 pass files, `textures/*.png` (7), `NOTICE.md`.
+- Assembly exactly as the contract: `precision mediump float;` + `common.glsl` + pass. Pass files declare their own `varying vec2 vUv;` and only the uniforms they use. Final passes that
+  compute screen-space tile/grid coordinates start with `#ifdef GL_FRAGMENT_PRECISION_HIGH / precision highp float; / #endif` (mediump is fp16 on most phones and a 1000+ px coordinate would
+  jitter by about a pixel). The desktop harness cannot see fp16 errors (SwiftShader is fp32), so on-device pixel-compare of soft_pixel, printed_comic and graphite versus the PC sheets is required.
+- `scale` in `materials.json` = fraction of the held output width/height (0.5 = half-size pass). Only exact output resolution matters to soft_pixel, which derives its 180 columns from `uSize.x`
+  (any output aspect works, cell count along the short side follows).
+- All `textures/*.png`: POT RGBA8, `REPEAT`, `LINEAR` mag + `LINEAR_MIPMAP_LINEAR` min with generated mipmaps (hatch/paper/felt alias badly without them). `felt.glsl` uses
+  `texture2D(sampler, uv, bias)` (legal in ES 1.00 fragment shaders). Texture index = array order = `uTex0..3`; hatch_a/hatch_b each pack 3 tone tiles in R,G,B.
+- No derivatives, no `texture2DLod`, no extensions, no float targets, constant loop bounds, no dynamic array indexes: the same files compile in WebGL1 and WebGL2.
+- Pass chain is read-only on `uSrc` (the held pose); `uPassN` only from earlier passes of the same material. 'original' has zero passes.
+- Cost (taps per output pixel, order of magnitude): anime 7+7 taps (x2 guide) at 1/4 area + 15; graphite 50 at 1/4 area + about 12; soft_pixel 4 taps (+12 only in the 40% soft-edge band);
+  clay 4 bilateral passes at 1/4 area + about 25; kuwahara 49 at 1/4 area. Half-scale passes are where the budget goes: set them to 0.33 first if a phone misses its gate.
+
+## 4. Inventory of open-source GLSL reviewed
+
+### 4.1 R-Dilipkumar/photo-art-filters-android @ c491aee (MIT, (c) 2026 Dilipkumar R)
+134 fragment shaders in `app/src/main/assets/shaders/*.frag`, each a `vec3 effect(vec2 uv)` body that a shared prelude (`assets/glsl/prelude.glsl`) wraps. The prelude is `#version 300 es`
+and every blur/neighbourhood read is `textureLod(uTexture, uv, log2(spacing))` on a mipmapped source ("pre-blurred pyramid"), plus builtin `tanh`.
+**Portable to GLES2/WebGL1 as written: no for all 134** (ES 3.0, textureLod). Algorithms are portable after a rewrite to explicit taps/extra passes; that is what was done for the ones used.
+
+| category (count) | shaders | use here |
+|---|---|---|
+| Paint (14) | acrylic_snn, anisotropic_kuwahara, expressionist, fauvism, generalized_kuwahara, **gouache**, impasto, impressionist, **kuwahara_oil**, palette_knife, pointillism, seurat_dots, smear_paint, van_gogh | idea for gouache (flow-aligned brush), kuwahara_oil (re-implemented); SNN/anisotropic Kuwahara not tried (need structure-tensor pass) |
+| Comic & Pop (10) | anime_scenery, cartoon, **cel_shading**, comic_book, lichtenstein, manga, poster, sin_city, vector_art, warhol_pop | cel_shading reference for anime (quantise HSV V + Sobel line); ours quantises luma only with chroma kept |
+| Mosaic (12) | ascii_art, ceramic_tiles, cross_stitch, crystallize, dot_grid, hex_mosaic, knitting, lego_bricks, low_poly, **pixel_art**, stained_glass, triangle_mosaic | pixel_art is a hard-cell mip-average posterize; ours is a soft-edged stable grid |
+| Sketch (12) | ballpoint_pen, blueprint, chalkboard, charcoal, colored_pencil, **graphite_sketch**, pastel_chalk, sanguine, scribble, silverpoint, soft_pencil, wax_crayon | reference only (procedural noise hatching; we use real hatch tiles) |
+| Ink (12) | banknote_engraving, **cross_hatch**, etching, ink_bleed, line_art, linocut_color, pen_stipple, scratchboard, stencil, sumi_e, woodcut, **xdog_ink** | xdog_ink formula = XDoG reference for our `xdog*` |
+| Print (11) | **ben_day_dots**, cmyk_halftone, duotone, **halftone**, line_halftone, lithograph, mezzotint, newsprint, risograph, rubber_stamp, screen_print | halftone ideas (printed_comic dots written analytically, own code) |
+| Film (16) | bleach_bypass, cross_process, cyanotype, daguerreotype, film_negative, film_noir, infrared, light_leak, lomo, orton_glow, polaroid, sepia, solarize, technicolor, tilt_shift, vintage_film | not material looks; not used |
+| Stylize (10) | bokeh, emboss, gold_relief, gradient_map, oil_slick, **paper_cutout**, **posterize**, silhouette, threshold, topographic | paper_cutout/posterize read as references (their cutout is a bands+drop shadow; ours adds the up-left offset test) |
+| Retro (10) | c64, cga, console_8bit, crt_monitor, game_boy, led_matrix, one_bit, ordered_dither, teletext, vhs_tape | palette looks, not used |
+| Glitch & Neon (10) | digital_rain, glitch_blocks, holographic, neon_glow, night_vision, pixel_sort, rgb_split, synthwave, thermal, x_ray | not used |
+| Watercolor (8) | dry_brush, loose_watercolor, pastel_wash, splatter_watercolor, urban_sketch, watercolor_pencil, wet_in_wet, wet_watercolor | reference for our watercolor extra |
+| Distort (9) | fisheye, frosted_glass, glass_blocks, kaleidoscope, mirror, ripple, swirl, tiny_planet, wave_warp | geometry, not material looks |
+
+Also: `AUDIT.md` (the repo's own audit) documents their earlier GLES-2 shaders being too heavy and compile-broken, which is why the shipped set moved to the mip prelude; I did not rely on any of it.
+Per-file code reuse: none copied. Formula-level reuse only (XDoG). Recorded in NOTICE.md.
+
+### 4.2 cats-oss/android-gpuimage @ ceea576 (Apache-2.0, (c) 2018 CyberAgent, Inc.; no LICENSE file at this commit, licence stated in README + file headers)
+GLES2 strings embedded in `library/src/main/java/.../filter/GPUImage*Filter.java`, uniform names `inputImageTexture`, varyings `textureCoordinate`/`leftTextureCoordinate`... from
+`GPUImage3x3TextureSamplingFilter`. 69 filters carry a `*_FRAGMENT_SHADER`; no derivatives, **GLES2-portable: yes** (precision lines are `highp`/`mediump` mix, so each needs the
+contract's uniform renaming and the shared vertex shader). Relevant ones:
+
+| filter | what it does | portable | taken |
+|---|---|---|---|
+| Toon | Sobel edge threshold (black border) + luminance quantise | yes | pattern only (we quantise luma softly, edge thin grey) |
+| SmoothToon | Gaussian blur then Toon | yes | the "blur before edge" order |
+| Sketch | Sobel on grayscale, inverted | yes | **Sobel kernel -> `sobelLuma`** |
+| Sobel / DirectionalSobel / ThresholdEdge / Laplacian / NonMaximumSuppression / WeakPixelInclusion | edge pipeline (Canny pieces) | yes | not needed |
+| Kuwahara | 4-sector Kuwahara (radius uniform, dynamic loops) | yes (dynamic loop bound is a GLES2 limitation on some drivers) | algorithm reference for `kuwahara.glsl` (re-written with constant loops) |
+| Halftone | square dot mask in screen space (hard edge) | yes | idea only; ours is rotated and anti-aliased |
+| Crosshatch | luma-driven diagonal line grid, 4 threshold bands | yes | reference only; real hatch tiles chosen instead (nested tones, softer) |
+| Pixelation | hard cell snap (`floor`) | yes | reference; ours area-averages and softens |
+| Posterize | `floor(c * n)/n` per RGB | yes | rejected for anime (RGB quantise shifts hue; handoff says luma) |
+| Emboss | 3x3 convolution relief | yes | not used (clay uses a gentler cavity cue) |
+| BilateralBlur | 2-pass bilateral with distance normalisation (dynamic loop) | yes | idea for separable bilateral; ours has constant 7 taps, guide input |
+| GaussianBlur, BoxBlur, Sharpen, Vignette, Haze, ToneCurve, Lookup, color/blend filters (~45) | utility | yes | not material looks |
+
+### 4.3 stegu/webgl-noise @ 22434e0 (MIT, (C) 2011 Ashima Arts / Stefan Gustavson)
+`src/`: noise2D, noise3D, noise4D (simplex), classicnoise2D/3D/4D (Perlin), cellular2D/2x2/2x2x2/3D (Worley), noise3Dgrad, psrdnoise2D. All GLSL 1.20-style
+(ES 1.00 compatible, no textures, need highp for the permute hash). **Used: `noise2D.glsl` -> `snoise`**, in `common.glsl`, driven by `watercolor.glsl` (screen-space wobble). Cellular
+2D is a candidate for a future crystal/stipple look; not used.
+
+### 4.4 spite/cross-hatching @ d567949 (MIT, (c) 2012-2016 Jaume Sanchez Elias)
+WebGL1 demo (three.js). `assets/hatch_0..5.jpg` = six 256x256 nested hatch tones (tone 0 lightest 225 mean luma .. tone 5 darkest 34), `paper.jpg` and `paper2/4/5/6.jpg`, `brown.jpg`. The
+shader (inline in `index.html`) mixes the six tiles by Blinn-Phong shading, so it is 3D-shading driven; not extractable as a post filter. **Used: the six hatch tiles** (packed 3 per RGB
+PNG, grayscale) for `graphite`/`crosshatch_ink`. The repo carries no separate licence text for the images; the repo MIT licence is the only statement (risk noted in NOTICE.md).
+Textures are hatch-line art after Hoppe, Praun et al. "Real-Time Hatching" (the demo's own credit).
+
+### 4.5 ambientCG (CC0 1.0, https://docs.ambientcg.com/license/)
+Downloaded 1K-JPG sets via `https://ambientcg.com/api/v2/full_json?...` + `https://ambientcg.com/get?file=<id>_1K-JPG.zip`: **Fabric034** (tagged `felt`, grey felt),
+**Clay005** (hand-smoothed clay with tool marks), **Paper001** (white watercolour-like paper), plus Paper006/Fabric085 looked at and not used. Reduced to 512 grayscale POT tiles with the
+low-frequency component removed (`tools/materials/make_textures.py`), so the tile edge does not show. There is no ambientCG "fingerprint" or "wool fibre" set, so `fingerprints.png` and
+`brush.png` are generated by that script (our code).
+
+## 5. What I could not use, and why
+
+- **photo-art-filters-android shaders as code**: `#version 300 es` + `textureLod` mip pyramid + builtin `tanh`: not compilable in GLES2/WebGL1 (contract). Only formulas were reused.
+- **android-gpuimage as a library or as whole filters**: names/uniforms differ from the contract, many are dynamic-loop; only the Sobel kernel was taken (Apache-2.0: header + NOTICE kept).
+  No LICENSE file in the pinned commit: I relied on the README + per-file headers (Apache-2.0, CyberAgent). If strict provenance is required, ask upstream or avoid the one extracted kernel (a Sobel
+  is a textbook kernel; replacing it is a 3-line change).
+- **spite/cross-hatching 3D shader**: tied to a Blinn-Phong mesh pipeline; only its tile textures were usable.
+- **Any "fingerprint atlas" / "wool fibre atlas"**: none found as CC0, generated instead (fingerprints, brush) or reduced from an ambientCG felt photo.
+- **Neural cartoonisers (R-I)**: not touched, nothing escalated.
+
+## 6. Not done / caveats
+
+- No phone run. GPU timing and fp16 (mediump) behaviour of every pass is unmeasured; SwiftShader timing is only a relative ranking. `EXT_disjoint_timer_query` is exposed by ANGLE/SwiftShader but it times
+  CPU work, so wall time was reported instead.
+- No encoder/compression (R-F) or blind-recognition (handoff section 5) test; `ship` = "passes my read of the contact sheets" and still needs Ian's approval on a real device.
+- Soft Pixel 120x213 / 240x427 variants and a Kuwahara-based gouache variant were not built.
+- `emulator-rec.mp4` is a static synthetic room (identical frames at 8 fps); temporal numbers come from `rtmp-received.mp4` and the synthetic-noise sequences.
+- Windows git warns about LF/CRLF on the new files; GLSL is insensitive to it.

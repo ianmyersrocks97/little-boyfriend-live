@@ -1,3 +1,6 @@
+#ifdef GL_FRAGMENT_PRECISION_HIGH
+precision highp float;   // screen-space tile/grid coordinates need fp32 (mediump = fp16 on most phones)
+#endif
 // Claymation: strongly flattened matte colour, soft-knee highlight compression, curvature-ish shading from the
 // smoothed luma (cavity + light-direction cue, +-6%), low clay micro texture, sparse fingerprints on flat areas only. No ink.
 uniform sampler2D uPass3;

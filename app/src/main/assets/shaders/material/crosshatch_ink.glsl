@@ -1,3 +1,6 @@
+#ifdef GL_FRAGMENT_PRECISION_HIGH
+precision highp float;   // screen-space tile/grid coordinates need fp32 (mediump = fp16 on most phones)
+#endif
 // Crosshatch Ink (extra look): same XDoG-lite lines + nested hatch tiles as Pencil, but blue-black ink on warm cream
 // paper with a bolder line and a faint colour wash so it reads as pen, not graphite. Uses graphite_blur.glsl as pass 0.
 uniform sampler2D uPass0;

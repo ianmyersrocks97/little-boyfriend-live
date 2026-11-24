@@ -1,3 +1,6 @@
+#ifdef GL_FRAGMENT_PRECISION_HIGH
+precision highp float;   // screen-space tile/grid coordinates need fp32 (mediump = fp16 on most phones)
+#endif
 // Painted World (gouache): opaque soft paint. Compressed tones (no black), saturated flat colour, static brush texture
 // whose direction follows the local edge flow snapped to 45-degree steps (2 neighbouring angles blended) and fades to a
 // fixed stroke direction on flat areas, so it cannot swim.

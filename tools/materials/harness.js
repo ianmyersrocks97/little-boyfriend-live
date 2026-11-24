@@ -172,7 +172,7 @@ H.sheet = async (url, w, h, ids, title) => {
     x.fillStyle = '#fff'; x.fillText(id + (title && title[id] ? '  ' + title[id] : ''), cx + 6, cy + lab / 2);
     x.drawImage(toCanvas(r.read(r.run(id, w, h), w, h)), cx, cy + lab);
   });
-  return c.toDataURL('image/jpeg', 0.9);
+  return c.toDataURL('image/jpeg', 0.78);
 };
 
 H.stability = async (url, ids, w, h) => {
@@ -202,8 +202,12 @@ H.timing = async (url, ids, w, h, n = 30) => {
 
 // 16 consecutive frames: flicker in static regions of the SOURCE (block-mean diff < thr over all pairs).
 H.temporal = async (urls, ids, w, h) => {
-  const r = getR(2), imgs = [];
+  const imgs = [];
   for (const u of urls) imgs.push(cover(await loadImg(u), w, h));
+  return H.temporalCanvases(imgs, ids, w, h);
+};
+H.temporalCanvases = async (imgs, ids, w, h) => {
+  const r = getR(2);
   const lumaOf = d => { const o = new Float32Array(d.length / 4); for (let i = 0; i < o.length; i++) o[i] = 0.299 * d[i * 4] + 0.587 * d[i * 4 + 1] + 0.114 * d[i * 4 + 2]; return o; };
   const srcL = imgs.map(c => lumaOf(c.getContext('2d').getImageData(0, 0, w, h).data));
   const B = 8, bw = w / B | 0, bh = h / B | 0;
@@ -219,4 +223,19 @@ H.temporal = async (urls, ids, w, h) => {
     const f = flick(Ls); res.mats[id] = {flicker: +f.toFixed(3), ratioVsSource: +(f / Math.max(res.sourceFlicker, 1e-3)).toFixed(2)};
   }
   return res;
+};
+
+// synthetic sensor-noise sequence: ONE static pose + independent gaussian noise per frame (sigma in 0..255 levels), 16 frames.
+H.temporalNoise = async (url, sigma, ids, w, h, n = 16) => {
+  const base = cover(await loadImg(url), w, h), bd = base.getContext('2d').getImageData(0, 0, w, h);
+  let seed = 12345; const rnd = () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; };
+  const gauss = () => Math.sqrt(-2 * Math.log(rnd() + 1e-9)) * Math.cos(2 * Math.PI * rnd());
+  const frames = [];
+  for (let k = 0; k < n; k++) {
+    const c = document.createElement('canvas'); c.width = w; c.height = h; const x = c.getContext('2d', {willReadFrequently: true});
+    const id = x.createImageData(w, h);
+    for (let i = 0; i < id.data.length; i += 4) { const g = gauss() * sigma; id.data[i] = bd.data[i] + g * 0.8 + gauss() * sigma * 0.4; id.data[i + 1] = bd.data[i + 1] + g + gauss() * sigma * 0.4; id.data[i + 2] = bd.data[i + 2] + g * 0.8 + gauss() * sigma * 0.4; id.data[i + 3] = 255; }
+    x.putImageData(id, 0, 0); frames.push(c);
+  }
+  return H.temporalCanvases(frames, ids, w, h);
 };
