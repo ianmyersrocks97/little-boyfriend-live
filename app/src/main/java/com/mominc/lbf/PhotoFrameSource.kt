@@ -31,6 +31,41 @@ class PhotoFrameSource(private val ctx: Context) : SceneSource {
     override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, FrameSet>?) = size > CACHE
   }
 
+  /** Chosen material colour index per frame id (0 = original). Read by [prepare]; set by the host. */
+  val colors = java.util.concurrent.ConcurrentHashMap<String, Int>()
+  private val tinted = object : LinkedHashMap<String, FrameSet>(4, 0.75f, true) {
+    override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, FrameSet>?) = size > CACHE
+  }
+
+  /** The set drawn for [id]: original art, or a CPU-recoloured copy (alpha/shading kept, only mask pixels change). Worker thread. */
+  private fun colored(id: String): FrameSet {
+    val base = synchronized(cache) { cache[id] } ?: load(id).also { synchronized(cache) { cache[id] = it } }
+    val idx = MaterialColor.clamp(id, colors[id] ?: 0)
+    if (idx == 0) return base
+    val key = "$id#$idx"
+    synchronized(tinted) { tinted[key] }?.let { return it }
+    val t = MaterialColor.PALETTES.getValue(id)[idx] or (0xFF shl 24)
+    return FrameSet(id, tint(base.frame, base.mask, 16, t), tint(base.blur, base.mask, 8, t), base.mask, base.layout)
+      .also { synchronized(tinted) { tinted[key] = it } }
+  }
+
+  /** [shift] = mask channel (16 = R sharp, 8 = G blurred). refLuma = mean luma of the sharp frame where mask > 0.5, so both bitmaps use one reference. */
+  private fun tint(src: Bitmap, mask: Bitmap, shift: Int, target: Int): Bitmap {
+    val n = src.width * src.height
+    val px = IntArray(n); src.getPixels(px, 0, src.width, 0, 0, src.width, src.height)
+    val mk = IntArray(n); mask.getPixels(mk, 0, mask.width, 0, 0, mask.width, mask.height)
+    var sum = 0.0; var cnt = 0
+    for (i in 0 until n) if ((mk[i] shr 16 and 255) > 127) { sum += MaterialColor.luma((px[i] shr 16 and 255) / 255f, (px[i] shr 8 and 255) / 255f, (px[i] and 255) / 255f); cnt++ }
+    val ref = if (cnt > 0) (sum / cnt).toFloat() else 0.5f
+    for (i in 0 until n) px[i] = MaterialColor.recolor(px[i], (mk[i] shr shift and 255) / 255f, ref, target)
+    return Bitmap.createBitmap(px, src.width, src.height, Bitmap.Config.ARGB_8888)
+  }
+
+  /** Recolour for a live swap (host calls [GlassFilter.swapFrame] with the result). */
+  fun recolor(id: String, done: (Bitmap, Bitmap) -> Unit) {
+    io.execute { runCatching { colored(id) }.getOrNull()?.let { s -> main.post { done(s.frame, s.blur) } } }
+  }
+
   override fun prepare(req: SceneRequest, local: Boolean, done: (SceneResult) -> Unit): Cancelable {
     val cancelled = AtomicBoolean(false)
     val id = req.style.frameId
@@ -38,7 +73,7 @@ class PhotoFrameSource(private val ctx: Context) : SceneSource {
       val res = try {
         if (id == null) SceneResult.Failed("Not a photo frame style")
         else {
-          val set = synchronized(cache) { cache[id] } ?: load(id).also { synchronized(cache) { cache[id] = it } }
+          val set = colored(id)
           SceneResult.Ready(SceneAsset(req.revision, set.frame, req.style, req.finalScale, local = true, frame = set))
         }
       } catch (e: Throwable) { SceneResult.Failed("Frame load failed: ${e.javaClass.simpleName} ${e.message ?: ""}".trim()) }

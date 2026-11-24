@@ -52,7 +52,7 @@ class MemoryUniverseOverlay(
   var onVisibility: ((Boolean) -> Unit)? = null
   val isOpen get() = visibility == View.VISIBLE
 
-  init { setBackgroundColor(Color.BLACK); isClickable = true; visibility = View.GONE }
+  init { setBackgroundColor(Color.BLACK); isClickable = true; visibility = View.GONE; SafeInsets.pad(this) }
 
   private inner class Bridge {
     @JavascriptInterface fun open(slot: Int) { main.post { bySlot[slot]?.let(onOpenItem) } }

@@ -53,6 +53,15 @@ class GalleryOverlay(
   private val count = TextView(act)
   private val grid = GridView(act)
   private val viewer = FrameLayout(act)
+  private var all: List<AlbumRepository.Item> = emptyList()
+  private var sortAsc = false
+  private lateinit var sortBtn: Button
+  private fun applySort() {
+    sortBtn.text = if (sortAsc) "Sort: Oldest first" else "Sort: Newest first"
+    sortBtn.contentDescription = "Sort order, ${if (sortAsc) "oldest" else "newest"} first, tap to reverse"
+    items = if (sortAsc) all.sortedBy { it.addedS } else all.sortedByDescending { it.addedS }
+    adapter.notifyDataSetChanged()
+  }
   private var viewing: AlbumRepository.Item? = null
   private var pendingDelete: AlbumRepository.Item? = null
   /** True while the viewer is shown for one item without the grid (Memory Universe). */
@@ -92,18 +101,23 @@ class GalleryOverlay(
     setBackgroundColor(0xF2000000.toInt())
     isClickable = true
     val col = LinearLayout(act).apply { orientation = LinearLayout.VERTICAL }
-    val head = LinearLayout(act).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(dp(12), dp(8), dp(12), dp(8)) }
+    SafeInsets.pad(this)
+    // Row 1: Close | album name + count (ellipsize) | Rename.  Row 2: sort.  (This grid gallery has no Home; Rename takes that slot.)
+    val head = LinearLayout(act).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(dp(8), dp(8), dp(8), dp(4)) }
     name.apply {
-      setSingleLine(); setTextColor(Color.WHITE); textSize = 20f; hint = "Album name"; setHintTextColor(Color.GRAY)
+      setSingleLine(); ellipsize = android.text.TextUtils.TruncateAt.END; setTextColor(Color.WHITE); textSize = 20f; hint = "Album name"; setHintTextColor(Color.GRAY)
       imeOptions = EditorInfo.IME_ACTION_DONE
       setOnEditorActionListener { _, a, _ -> if (a == EditorInfo.IME_ACTION_DONE) { rename(); true } else false }
     }
-    head.addView(name, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+    head.addView(btn("✕") { hide() }.apply { contentDescription = "Close gallery" })
+    count.apply { setTextColor(Color.LTGRAY); textSize = 12f; setSingleLine(); ellipsize = android.text.TextUtils.TruncateAt.END }
+    head.addView(LinearLayout(act).apply { orientation = LinearLayout.VERTICAL; addView(name); addView(count) }, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f).apply { setMargins(dp(8), 0, dp(8), 0) })
     head.addView(btn("Rename") { rename() })
-    head.addView(btn("✕") { hide() })
     col.addView(head)
-    count.apply { setTextColor(Color.LTGRAY); textSize = 12f; setPadding(dp(12), 0, dp(12), dp(6)) }
-    col.addView(count)
+    val sortRow = LinearLayout(act).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.END; setPadding(dp(8), 0, dp(8), dp(4)) }
+    sortBtn = btn("") { sortAsc = !sortAsc; applySort() }
+    sortRow.addView(sortBtn)
+    col.addView(sortRow)
     grid.apply {
       numColumns = 3; horizontalSpacing = 2; verticalSpacing = 2; adapter = this@GalleryOverlay.adapter
       setOnItemClickListener { _, _, i, _ -> open(items[i]) }
@@ -134,7 +148,7 @@ class GalleryOverlay(
     io.execute {
       val l = runCatching { repo.list() }.getOrDefault(emptyList())
       main.post {
-        items = l; adapter.notifyDataSetChanged()
+        all = l; applySort()
         count.text = "${l.count { !it.video }} photos · ${l.count { it.video }} videos" + if (repo.renamePending) " · rename unfinished (will resume)" else ""
       }
     }

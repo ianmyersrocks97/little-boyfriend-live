@@ -19,7 +19,9 @@ class ViewfinderRuntime(
   private val main = Handler(Looper.getMainLooper())
   private var source: SceneSource = source
   /** Photo styles always use this, whatever the scene-model picker says. */
-  private val photoSource = PhotoFrameSource(ctx.applicationContext)
+  val photoSource = PhotoFrameSource(ctx.applicationContext)
+  /** Material colour for a frame id: remembered for scans, and swapped into the live textures now. */
+  fun setMaterial(id: String, idx: Int) { photoSource.colors[id] = idx; photoSource.recolor(id) { f, b -> glass.swapFrame(id, f, b) } }
   val stability = StabilityAnalyzer(ctx)
   val pose = PoseTracker(ctx)
   val coord = ViewfinderCoordinator(cfg, this)

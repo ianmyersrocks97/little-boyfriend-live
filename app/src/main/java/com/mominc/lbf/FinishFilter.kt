@@ -21,10 +21,14 @@ class FinishFilter : BaseFilterRender() {
   @Volatile var params: FloatArray = Look.effective(Look.BUILT_IN[Look.DEFAULT]!!, 1f)
   /** Raw image (A/B): finish is skipped too. */
   @Volatile var bypass = false
+  /** Black & White (Look settings): Rec.709 luma after the grade, before grain. Never touches saved colour values. */
+  @Volatile var mono = false
+  /** Optional grain seed key (e.g. the selected held-frame id from the temporal worker). null = per output tick (legacy). */
+  @Volatile var seedKey: Long? = null
   /** Output-tick counter; also the grain seed, so a photo's grain is reproducible from [seed]. GL-thread write. */
   @Volatile var tickId = 0L
     private set
-  val seed get() = seedOf(tickId)
+  val seed get() = seedOf(seedKey ?: tickId)
 
   private var prog = 0
   private var aPos = 0
@@ -75,10 +79,11 @@ class FinishFilter : BaseFilterRender() {
     glUniform1f(u("uSat"), n[Look.idx("saturation")])
     glUniform1f(u("uVib"), n[Look.idx("vibrance")])
     glUniform1f(u("uGamma"), n[Look.idx("gamma")])
-    glUniform1f(u("uGrain"), n[Look.idx("grain")] * GRAIN_AMP)
+    glUniform1f(u("uGrain"), Look.grainAmp(n[Look.idx("grain")]) * GRAIN_AMP)
     // size is in 720-wide reference px, scaled to this output width, never below 1 px
     glUniform1f(u("uGrainPx"), maxOf(1f, n[Look.idx("grainSize")] * width / 720f))
     glUniform1f(u("uSeed"), seed)
+    glUniform1f(u("uMono"), if (mono && !bypass) 1f else 0f)
     glDrawArrays(GL_TRIANGLE_STRIP, 0, 4)
     glDisableVertexAttribArray(aPos)
     glDisableVertexAttribArray(aTex)
@@ -106,7 +111,7 @@ void main() { gl_Position = aPosition; v = aTextureCoord; }
     private const val FRAG = """
 precision highp float;
 uniform sampler2D uTex;
-uniform float uExpo, uTemp, uTint, uCon, uRoll, uSat, uVib, uGamma, uGrain, uGrainPx, uSeed;
+uniform float uExpo, uTemp, uTint, uCon, uRoll, uSat, uVib, uGamma, uGrain, uGrainPx, uSeed, uMono;
 varying vec2 v;
 const vec3 W = vec3(0.2126, 0.7152, 0.0722);
 float hash(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233)) + uSeed) * 43758.5453); }
@@ -129,6 +134,7 @@ void main() {
   // vibrance rolls off on already-vivid colours and fades in the shadows (no chroma-noise boost)
   c = mix(vec3(l), c, 1.0 + uVib * (1.0 - chroma) * smoothstep(0.04, 0.25, l));
   c = pow(clamp(c, 0.0, 1.0), vec3(1.0 / uGamma));
+  if (uMono > 0.5) c = vec3(dot(c, W));                                     // Rec.709 luma, after grade, before (grayscale) grain
   if (uGrain > 0.0) {
     float g = hash(floor(gl_FragCoord.xy / uGrainPx)) - 0.5;
     float lum = dot(c, W);

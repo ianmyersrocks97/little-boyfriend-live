@@ -109,6 +109,7 @@ class MainActivity : Activity(), ConnectChecker {
   private var sheetBack: Any? = null
   private var frameIdx = 0
   private var stripMode = StripMode.COACH
+  private var mono = false
   private lateinit var liveBtn: Button
   private lateinit var abBtn: Button
   private lateinit var presetBtn: Button
@@ -148,7 +149,10 @@ class MainActivity : Activity(), ConnectChecker {
 
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
+    // New installs (nothing saved yet) get the new factory default; anyone with saved state keeps what they had.
+    if (!prefs.contains("preset")) prefs.edit().putString("preset", if (prefs.all.isEmpty()) Look.DEFAULT else Look.LEGACY_STRONGER).apply()
     presetName = prefs.getString("preset", Look.DEFAULT)!!
+    mono = prefs.getBoolean("bw", false); finish.mono = mono
     // v0.2.0 stored the 15 Hz look as "Little Boyfriend"; it is now "Classic" (unless the user saved a custom preset by that name).
     if (presetName == Look.LEGACY_DEFAULT && !allPresets().containsKey(presetName)) presetName = Look.CLASSIC
     values = allPresets()[presetName]?.copyOf() ?: Look.BUILT_IN[Look.DEFAULT]!!.copyOf().also { presetName = Look.DEFAULT }
@@ -161,6 +165,7 @@ class MainActivity : Activity(), ConnectChecker {
     stripMode = runCatching { StripMode.valueOf(prefs.getString("stripMode", null) ?: "") }.getOrDefault(StripMode.COACH)
     sceneStyle = runCatching { SceneStyle.valueOf(prefs.getString("sceneStyle", null) ?: "") }.getOrDefault(SceneStyle.PHOTO_DOLLHOUSE)
     loadTune()
+    SceneStyle.values().mapNotNull { it.frameId }.forEach { vf.photoSource.colors[it] = MaterialColor.clamp(it, prefs.getInt(MaterialColor.prefKey(it), 0)) }
     sceneModel = runCatching { SceneModel.valueOf(prefs.getString("sceneModel", null) ?: "") }.getOrDefault(SceneModel.SMALL)
     if (sceneModel == SceneModel.SMALL && !models.installed(Models.SMALL) && models.unmetered()) models.download(Models.SMALL) { vf.useSource(sourceFor(sceneModel), vfConfig()) }
     revealSec = prefs.getFloat("revealSec", 8f); stabSec = prefs.getFloat("stabSec", 2f); sceneScale = prefs.getFloat("sceneScale", 0.60f)
@@ -430,7 +435,12 @@ class MainActivity : Activity(), ConnectChecker {
     // ---- bottom rail: five independent actions (plan v2 §4.0) + gear for the secondary panel
     frameUi.colorBtn.setOnClickListener { frameIdx = FramePalette.next(frameIdx); prefs.edit().putInt("frameIdx", frameIdx).apply(); applyFrame() }
     frameUi.colorBtn.setOnLongClickListener { showFramePicker(); true }
-    frameUi.stripBtn.setOnClickListener { stripMode = FramePalette.nextStrip(stripMode); prefs.edit().putString("stripMode", stripMode.name).apply(); applyFrame() }
+    // Color: cycles the current photo frame's material colour (saved per frame); classic surround (no photo frame) keeps the old strip cycle.
+    frameUi.stripBtn.setOnClickListener {
+      val id = sceneStyle.frameId
+      if (id == null) cycleStrip()
+      else { val i = MaterialColor.next(id, matIdx(id)); prefs.edit().putInt(MaterialColor.prefKey(id), i).apply(); vf.setMaterial(id, i); applyFrame() }
+    }
     frameUi.photoBtn.setOnClickListener { takePhoto() }
     frameUi.recBtn.setOnClickListener { toggleRecord() }
     frameUi.galleryBtn.setOnClickListener { openGallery() }
@@ -444,14 +454,17 @@ class MainActivity : Activity(), ConnectChecker {
     bottom.addView(panelScroll, LinearLayout.LayoutParams(MATCH_PARENT, (resources.displayMetrics.heightPixels * 0.38).toInt()))
 
     val tabs = row()
-    tabs.addView(btn("✕ Close") { setSheet(false) }.apply { contentDescription = "Close settings" })
     listOf("Look", "Motion", "Voice", "Scene", "Camera", "Presets", "Output", "Diag").forEach { t ->
       tabs.addView(btn(t) {
         if (panelScroll.visibility == View.VISIBLE && currentTab == t) panelScroll.visibility = View.GONE
         else { panelScroll.visibility = View.VISIBLE; showTab(t) }
       })
     }
-    bottom.addView(HorizontalScrollView(this).apply { addView(tabs) })
+    // Close stays pinned outside the scrolling tabs, so it is always reachable; the tabs scroll with a fading edge as the cue.
+    val tabBar = row()
+    tabBar.addView(btn("✕ Close") { setSheet(false) }.apply { contentDescription = "Close settings" })
+    tabBar.addView(HorizontalScrollView(this).apply { addView(tabs); isHorizontalFadingEdgeEnabled = true; setFadingEdgeLength(dp(24)); isHorizontalScrollBarEnabled = false }, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+    bottom.addView(tabBar)
 
     val actions = row()
     abBtn = btn("A/B: FX") { filter.bypass = !filter.bypass; finish.bypass = filter.bypass; abBtn.text = if (filter.bypass) "A/B: RAW" else "A/B: FX" }
@@ -491,15 +504,26 @@ class MainActivity : Activity(), ConnectChecker {
       }
     }
     chrome = listOf(status, bottom)
-    root.setOnApplyWindowInsetsListener { _, insets ->
-      val bars = insets.getInsets(android.view.WindowInsets.Type.systemBars() or android.view.WindowInsets.Type.displayCutout())
-      frameUi.setInsets(bars.top, bars.bottom); bottom.setPadding(0, 0, 0, bars.bottom)
-      insets
+    androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(root) { _, wi ->
+      val bars = SafeInsets.union(wi)
+      frameUi.setInsets(bars.top, bars.bottom); bottom.setPadding(bars.left, 0, bars.right, bars.bottom)
+      wi
     }
     setContentView(root)
   }
 
-  private fun applyFrame() = frameUi.setLook(frameIdx, stripMode)
+  private fun matIdx(id: String) = MaterialColor.clamp(id, prefs.getInt(MaterialColor.prefKey(id), 0))
+  private fun cycleStrip() { stripMode = FramePalette.nextStrip(stripMode); prefs.edit().putString("stripMode", stripMode.name).apply(); applyFrame() }
+
+  private fun applyFrame() {
+    frameUi.setLook(frameIdx, stripMode)
+    val id = sceneStyle.frameId ?: return
+    val i = matIdx(id)
+    frameUi.stripBtn.label = "Color"
+    frameUi.stripBtn.stripColor = if (i == 0) 0xFFF4E8DD.toInt() else MaterialColor.PALETTES.getValue(id)[i] or (0xFF shl 24)
+    frameUi.stripBtn.contentDescription = "Material color: ${MaterialColor.label(id, i)}, tap for next"
+    frameUi.stripBtn.invalidate()
+  }
 
   private fun vfConfig() = VConfig(stabilityMs = (stabSec * 1000).toLong(), revealMs = (revealSec * 1000).toLong(), finalScale = sceneScale, safeDeg = holdDeg, limitDeg = holdDeg + 10f, primaryIsLocal = sceneModel == SceneModel.PROCEDURAL || sceneStyle.frameId != null)
   private fun applyVf() = vf.setConfig(vfConfig(), sceneStyle)
@@ -527,7 +551,7 @@ class MainActivity : Activity(), ConnectChecker {
   /** Switch the surround style (rail long-press or Scene tab). Never touches the camera or recording; photo to photo is immediate. */
   private fun chooseStyle(st: SceneStyle) {
     sceneStyle = st; prefs.edit().putString("sceneStyle", st.name).apply()
-    loadTune(); applyVf()
+    loadTune(); applyVf(); applyFrame()
     if (sheet.visibility == View.VISIBLE && currentTab == "Scene") showTab("Scene")
   }
 
@@ -562,6 +586,7 @@ class MainActivity : Activity(), ConnectChecker {
             values = values.copyOf().also { it[i] = x }; pushLook()
           })
         }
+        panel.addView(toggle("Black & White (picture + frame; colours stay saved)", mono) { mono = it; finish.mono = it; prefs.edit().putBoolean("bw", it).apply() })
         panel.addView(TextView(this).apply {
           setTextColor(Color.LTGRAY); textSize = 11f
           text = "Drag on the picture to move the focus band."
@@ -663,6 +688,8 @@ class MainActivity : Activity(), ConnectChecker {
           }
           if (sceneModel == SceneModel.LARGE) panel.addView(label("Large is download-only in 0.5.0: the SD 1.5 pipeline is not wired yet, so it uses Procedural."))
         }
+        panel.addView(btn("Light strip: ${stripMode.name.lowercase()}  (tap to change)") { cycleStrip(); showTab("Scene") })
+        if (sceneStyle.frameId != null) panel.addView(btn("Material color: reset to original") { val id = sceneStyle.frameId!!; prefs.edit().putInt(MaterialColor.prefKey(id), 0).apply(); vf.setMaterial(id, 0); applyFrame() })
         val sr = row()
         SceneStyle.PICKER.forEach { st ->
           sr.addView(btn((if (st == sceneStyle) "✓ " else "") + st.label) { chooseStyle(st) })
