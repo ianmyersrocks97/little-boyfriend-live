@@ -15,7 +15,7 @@
 - **v0.2.0 Miniature Voice** (patch): exact +3…+6 oct (default +4) + separate Speech-friendly semitones; native Signalsmith DSP with anti-alias; 64 ms latency; bypass keeps timing; mute on failure. Host acceptance PASS; see VOICE_PATCH.md.
 
 ## Evidence
-DEVICE_TESTS.md. 15/15 unit tests. Emulator only — **no Pixel run yet**.
+DEVICE_TESTS.md + VOICE_PATCH.md. 22/22 unit tests; voice DSP host acceptance PASS. Emulator only — **no Pixel run yet**.
 
 ## Next
 1. Pixel 10 install + DEVICE_TESTS checklist + Voice tab self-test (band orientation, 15 fps cadence, A/V, thermal at 1080p).

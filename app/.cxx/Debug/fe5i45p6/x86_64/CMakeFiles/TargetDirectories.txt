@@ -1,3 +1,0 @@
-D:/Repos/little-boyfriend-live/app/.cxx/Debug/fe5i45p6/x86_64/CMakeFiles/minivoice.dir
-D:/Repos/little-boyfriend-live/app/.cxx/Debug/fe5i45p6/x86_64/CMakeFiles/edit_cache.dir
-D:/Repos/little-boyfriend-live/app/.cxx/Debug/fe5i45p6/x86_64/CMakeFiles/rebuild_cache.dir

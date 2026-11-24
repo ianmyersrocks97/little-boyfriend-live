@@ -9,3 +9,4 @@ dist/
 tools/voice-harness/*.exe
 tools/voice-harness/*.obj
 tools/voice-harness/*.f32
+.cxx/
