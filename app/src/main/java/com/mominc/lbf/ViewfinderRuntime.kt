@@ -18,6 +18,8 @@ class ViewfinderRuntime(
 ) : ViewfinderHost {
   private val main = Handler(Looper.getMainLooper())
   private var source: SceneSource = source
+  /** Photo styles always use this, whatever the scene-model picker says. */
+  private val photoSource = PhotoFrameSource(ctx.applicationContext)
   val stability = StabilityAnalyzer(ctx)
   val pose = PoseTracker(ctx)
   val coord = ViewfinderCoordinator(cfg, this)
@@ -27,7 +29,7 @@ class ViewfinderRuntime(
     private set
   private var pendingCfg: VConfig? = null
 
-  init { glass.coordinator = coord; glass.onSample = stability::onSample; glass.pose = pose }
+  init { glass.coordinator = coord; glass.onSample = stability::onSample; glass.pose = pose; glass.frameWanted = style.frameId }
 
   private fun now() = SystemClock.elapsedRealtime()
 
@@ -56,11 +58,11 @@ class ViewfinderRuntime(
   override fun requestScene(rev: Long, local: Boolean) {
     job?.cancel()
     stability.captureReference()
-    job = source.prepare(SceneRequest(rev, style, coord.cfg.scale), local) { res ->
+    job = (if (style.frameId != null) photoSource else source).prepare(SceneRequest(rev, style, coord.cfg.scale), local) { res ->
       when (res) {
         is SceneResult.Ready -> {
           val ok = res.asset.validate()
-          if (ok) glass.offerScene(res.asset) else res.asset.bitmap.recycle()
+          if (ok) glass.offerScene(res.asset) else res.asset.release()
           coord.onSceneResult(rev, true, ok, now(), if (ok) null else "Scene failed validation")
         }
         is SceneResult.Failed -> coord.onSceneResult(rev, false, false, now(), res.reason)
@@ -89,8 +91,8 @@ class ViewfinderRuntime(
     style = newStyle
     pendingCfg = cfg
     main.removeCallbacks(applyCfg)
-    if (styleChanged) { applyCfg.force = true }
-    main.postDelayed(applyCfg, 500)
+    if (styleChanged) { applyCfg.force = true; glass.frameWanted = newStyle.frameId }
+    main.postDelayed(applyCfg, if (styleChanged) 0L else 500L)   // a frame switch is a deliberate tap: no debounce
   }
 
   private val applyCfg = object : Runnable {

@@ -68,7 +68,8 @@ class MainActivity : Activity(), ConnectChecker {
   private val filter = MiniatureFilter()
   private val finish = FinishFilter()
   private val glass = GlassFilter()
-  private var sceneStyle = SceneStyle.CARDBOARD
+  private var sceneStyle = SceneStyle.PHOTO_DOLLHOUSE
+  private var tune = FrameTune()
   private var revealSec = 8f
   private var stabSec = 2f
   private var holdDeg = 15f
@@ -150,7 +151,8 @@ class MainActivity : Activity(), ConnectChecker {
     profileIdx = prefs.getInt("profile", 1).coerceIn(0, profiles.lastIndex)
     frameIdx = FramePalette.clamp(prefs.getInt("frameIdx", 0))
     stripMode = runCatching { StripMode.valueOf(prefs.getString("stripMode", null) ?: "") }.getOrDefault(StripMode.COACH)
-    sceneStyle = runCatching { SceneStyle.valueOf(prefs.getString("sceneStyle", null) ?: "") }.getOrDefault(SceneStyle.CARDBOARD)
+    sceneStyle = runCatching { SceneStyle.valueOf(prefs.getString("sceneStyle", null) ?: "") }.getOrDefault(SceneStyle.PHOTO_DOLLHOUSE)
+    loadTune()
     sceneModel = runCatching { SceneModel.valueOf(prefs.getString("sceneModel", null) ?: "") }.getOrDefault(SceneModel.SMALL)
     if (sceneModel == SceneModel.SMALL && !models.installed(Models.SMALL) && models.unmetered()) models.download(Models.SMALL) { vf.useSource(sourceFor(sceneModel), vfConfig()) }
     revealSec = prefs.getFloat("revealSec", 8f); stabSec = prefs.getFloat("stabSec", 2f); sceneScale = prefs.getFloat("sceneScale", 0.60f)
@@ -413,6 +415,7 @@ class MainActivity : Activity(), ConnectChecker {
 
     // ---- bottom rail: five independent actions (plan v2 §4.0) + gear for the secondary panel
     frameUi.colorBtn.setOnClickListener { frameIdx = FramePalette.next(frameIdx); prefs.edit().putInt("frameIdx", frameIdx).apply(); applyFrame() }
+    frameUi.colorBtn.setOnLongClickListener { showFramePicker(); true }
     frameUi.stripBtn.setOnClickListener { stripMode = FramePalette.nextStrip(stripMode); prefs.edit().putString("stripMode", stripMode.name).apply(); applyFrame() }
     frameUi.photoBtn.setOnClickListener { takePhoto() }
     frameUi.recBtn.setOnClickListener { toggleRecord() }
@@ -473,8 +476,42 @@ class MainActivity : Activity(), ConnectChecker {
 
   private fun applyFrame() = frameUi.setLook(frameIdx, stripMode)
 
-  private fun vfConfig() = VConfig(stabilityMs = (stabSec * 1000).toLong(), revealMs = (revealSec * 1000).toLong(), finalScale = sceneScale, safeDeg = holdDeg, limitDeg = holdDeg + 10f, primaryIsLocal = sceneModel == SceneModel.PROCEDURAL)
+  private fun vfConfig() = VConfig(stabilityMs = (stabSec * 1000).toLong(), revealMs = (revealSec * 1000).toLong(), finalScale = sceneScale, safeDeg = holdDeg, limitDeg = holdDeg + 10f, primaryIsLocal = sceneModel == SceneModel.PROCEDURAL || sceneStyle.frameId != null)
   private fun applyVf() = vf.setConfig(vfConfig(), sceneStyle)
+
+  /** Load this style's saved frame tuning (defaults if none) and push it to the compositor. Photo styles only. */
+  private fun loadTune() {
+    val id = sceneStyle.frameId ?: return
+    tune = FrameTune.loadFrom(id) { k, d -> prefs.getFloat(k, d) }
+    pushTune()
+  }
+  private fun pushTune() {
+    glass.frameOuterBlur = tune.outerBlur; glass.frameEdgeBlur = tune.edgeBlur; glass.hue = tune.hue; glass.sat = tune.sat
+    glass.light = tune.light; glass.tintStrength = tune.tint; glass.moveStrength = tune.move
+  }
+  /** Slider moved: applies to the live compositor immediately (no rescan) and persists per frame id. */
+  private fun tuneChanged(t: FrameTune) {
+    tune = t; pushTune()
+    sceneStyle.frameId?.let { id -> prefs.edit().also { e -> t.saveTo(id) { k, v -> e.putFloat(k, v) } }.apply() }
+  }
+  private fun resetTune() {
+    sceneStyle.frameId?.let { id -> prefs.edit().also { e -> FrameTune.keys(id).forEach { e.remove(it) } }.apply() }
+    tune = FrameTune(); pushTune()
+  }
+
+  /** Switch the surround style (rail long-press or Scene tab). Never touches the camera or recording; photo to photo is immediate. */
+  private fun chooseStyle(st: SceneStyle) {
+    sceneStyle = st; prefs.edit().putString("sceneStyle", st.name).apply()
+    loadTune(); applyVf()
+    if (sheet.visibility == View.VISIBLE && currentTab == "Scene") showTab("Scene")
+  }
+
+  private fun showFramePicker() {
+    val styles = SceneStyle.PICKER
+    AlertDialog.Builder(this).setTitle("Frame")
+      .setSingleChoiceItems(styles.map { it.label }.toTypedArray(), styles.indexOf(sceneStyle)) { d, i -> chooseStyle(styles[i]); d.dismiss() }
+      .setNegativeButton("Cancel", null).show()
+  }
 
   /** Secondary panel. Opening it never touches the camera session. */
   private fun setSheet(open: Boolean) {
@@ -595,12 +632,26 @@ class MainActivity : Activity(), ConnectChecker {
           if (sceneModel == SceneModel.LARGE) panel.addView(label("Large is download-only in 0.5.0: the SD 1.5 pipeline is not wired yet, so it uses Procedural."))
         }
         val sr = row()
-        SceneStyle.values().forEach { st ->
-          sr.addView(btn((if (st == sceneStyle) "✓ " else "") + st.label) {
-            sceneStyle = st; prefs.edit().putString("sceneStyle", st.name).apply(); applyVf(); showTab("Scene")
-          })
+        SceneStyle.PICKER.forEach { st ->
+          sr.addView(btn((if (st == sceneStyle) "✓ " else "") + st.label) { chooseStyle(st) })
         }
         panel.addView(HorizontalScrollView(this).apply { addView(sr) })
+        if (sceneStyle.frameId != null) {
+          panel.addView(label("Frame: ${sceneStyle.label} (live, saved per frame)"))
+          panel.addView(slider("Outer blur", 0f, 1f, tune.outerBlur) { tuneChanged(tune.copy(outerBlur = it)) })
+          panel.addView(slider("Aperture-edge blur", 0f, 1f, tune.edgeBlur) { tuneChanged(tune.copy(edgeBlur = it)) })
+          panel.addView(slider("Hue °", -180f, 180f, tune.hue) { tuneChanged(tune.copy(hue = it)) })
+          panel.addView(slider("Saturation", 0f, 2f, tune.sat) { tuneChanged(tune.copy(sat = it)) })
+          panel.addView(slider("Lightness", -0.5f, 0.5f, tune.light) { tuneChanged(tune.copy(light = it)) })
+          panel.addView(slider("Tint strength", 0f, 1f, tune.tint) { tuneChanged(tune.copy(tint = it)) })
+          panel.addView(slider("Movement strength", 0f, 1.5f, tune.move) { tuneChanged(tune.copy(move = it)) })
+          val fr = row()
+          fr.addView(btn("Recenter") { glass.recenter() })
+          fr.addView(btn("Reset this frame") { resetTune(); showTab("Scene") })
+          panel.addView(HorizontalScrollView(this).apply { addView(fr) })
+          panel.addView(toggle("Frame blur (debug)", glass.frameBlurOn) { glass.frameBlurOn = it })
+          panel.addView(toggle("Tilt-shift (debug)", !filter.bypass) { filter.bypass = !it })
+        }
         panel.addView(slider("Reveal duration s", 3f, 12f, revealSec) { revealSec = it; prefs.edit().putFloat("revealSec", it).apply(); applyVf() })
         panel.addView(slider("Final scene scale (live area)", 0.45f, 0.85f, sceneScale) { sceneScale = it; prefs.edit().putFloat("sceneScale", it).apply(); applyVf() })
         panel.addView(slider("Stability window s", 1f, 5f, stabSec) { stabSec = it; prefs.edit().putFloat("stabSec", it).apply(); applyVf() })

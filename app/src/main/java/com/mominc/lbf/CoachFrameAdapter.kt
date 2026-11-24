@@ -64,7 +64,7 @@ class CoachFrameAdapter(ctx: Context) : FrameLayout(ctx) {
   fun setLook(metalIdx: Int, strip: StripMode) {
     housing.setLook(metalIdx, strip)
     colorBtn.swatch = FramePalette.METAL[FramePalette.clamp(metalIdx)]
-    colorBtn.contentDescription = "Frame colour ${FramePalette.clamp(metalIdx) + 1} of ${FramePalette.SIZE}, tap for next"
+    colorBtn.contentDescription = "Frame colour ${FramePalette.clamp(metalIdx) + 1} of ${FramePalette.SIZE}, tap for next, long press to change frame"
     stripBtn.stripColor = FramePalette.stripColor(metalIdx, strip)
     stripBtn.label = when (strip) { StripMode.COACH -> "Strip"; StripMode.TINTED -> "Strip tint"; StripMode.OFF -> "Strip off" }
     stripBtn.contentDescription = "Light strip: " + when (strip) {

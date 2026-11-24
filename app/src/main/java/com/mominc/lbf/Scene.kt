@@ -17,7 +17,17 @@ import java.util.concurrent.Executors
 import kotlin.math.max
 import kotlin.random.Random
 
-enum class SceneStyle(val label: String) { CARDBOARD("Cardboard box"), DOLLHOUSE("Dollhouse cutaway") }
+/** Procedural styles first (their ordinal seeds the speckle), then photo frames ([frameId] = assets/frames/<id>). */
+enum class SceneStyle(val label: String, val frameId: String? = null) {
+  CARDBOARD("Cardboard box (drawn)"), DOLLHOUSE("Dollhouse cutaway (drawn)"),
+  PHOTO_DOLLHOUSE("Pink dollhouse", "dollhouse"), PHOTO_BIRDHOUSE("Birdhouse", "birdhouse"),
+  PHOTO_JAR("Mason jar", "mason_jar"), PHOTO_BOX("Cardboard box", "cardboard_box");
+
+  companion object {
+    /** Picker order: the four photo frames first. */
+    val PICKER = listOf(PHOTO_DOLLHOUSE, PHOTO_BIRDHOUSE, PHOTO_JAR, PHOTO_BOX, CARDBOARD, DOLLHOUSE)
+  }
+}
 
 /** Shared by the surround renderer and the glass shader: where the live rectangle sits in scene coordinates (top-down, 0..1). */
 object SceneGeometry {
@@ -36,9 +46,22 @@ class SceneRequest(val revision: Long, val style: SceneStyle, val finalScale: Fl
  * always comes from the current accepted pose and no frozen reference pixel can ghost through. A thin rim/contact shadow overlaps the
  * hole edge to hide the seam. [local] = produced on-device (procedural/cached).
  */
-class SceneAsset(val revision: Long, val bitmap: Bitmap, val style: SceneStyle, val finalScale: Float, val local: Boolean) {
+class SceneAsset(val revision: Long, val bitmap: Bitmap, val style: SceneStyle, val finalScale: Float, val local: Boolean, val frame: FrameSet? = null) {
+  /** Drop the bitmap unless it belongs to a cached [FrameSet]. */
+  fun release() { if (frame == null) bitmap.recycle() }
+
+  /** Photo frames: aperture centre transparent, image corners/edges opaque. */
+  private fun validateFrame(f: FrameSet): Boolean {
+    val b = f.frame; val w = b.width; val h = b.height; val l = f.layout
+    if (!b.hasAlpha()) return false
+    fun a(x: Float, y: Float) = Color.alpha(b.getPixel(x.toInt().coerceIn(0, w - 1), y.toInt().coerceIn(0, h - 1)))
+    return a(l.cx * w, l.cy * h) == 0 && listOf(2f to 2f, w - 3f to 2f, 2f to h - 3f, w - 3f to h - 3f, w / 2f to 2f, w / 2f to h - 3f, 2f to h / 2f, w - 3f to h / 2f)
+      .all { (x, y) -> a(x, y) == 255 }
+  }
+
   /** Centre-hole validity mask: hole interior transparent, border region opaque. Cheap, bounded; not semantic verification. */
   fun validate(): Boolean {
+    frame?.let { return validateFrame(it) }
     val w = bitmap.width; val h = bitmap.height
     val hole = SceneGeometry.hole(w, h, finalScale)
     fun a(x: Float, y: Float) = Color.alpha(bitmap.getPixel(x.toInt().coerceIn(0, w - 1), y.toInt().coerceIn(0, h - 1)))
