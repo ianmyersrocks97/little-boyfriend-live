@@ -19,6 +19,7 @@ class ViewfinderRuntime(
   private val main = Handler(Looper.getMainLooper())
   private var source: SceneSource = source
   val stability = StabilityAnalyzer(ctx)
+  val pose = PoseTracker(ctx)
   val coord = ViewfinderCoordinator(cfg, this)
   private var job: Cancelable? = null
   private var running = false
@@ -26,23 +27,28 @@ class ViewfinderRuntime(
     private set
   private var pendingCfg: VConfig? = null
 
-  init { glass.coordinator = coord; glass.onSample = stability::onSample }
+  init { glass.coordinator = coord; glass.onSample = stability::onSample; glass.pose = pose }
 
   private fun now() = SystemClock.elapsedRealtime()
 
   private val loop = object : Runnable {
     override fun run() {
       if (!running) return
-      if (!bypass) coord.update(now(), Signals(glass.frames > 2, stability.motion, stability.alignment, glass.uploadedRev, glass.compositeRev, glass.failedRev))
+      if (!bypass) {
+        coord.update(now(), Signals(glass.frames > 2, stability.motion, stability.alignment, glass.uploadedRev, glass.compositeRev, glass.failedRev, pose.tilt))
+        // lock the AR hold pose when the surround starts revealing; any other state drops it (next reveal re-locks)
+        val held = coord.state == VState.REVEALING || coord.state == VState.FOCUSED
+        if (held && !pose.locked) pose.lock() else if (!held && pose.locked) pose.clear()
+      }
       main.postDelayed(this, 100)
     }
   }
 
-  fun start() { if (running) return; running = true; stability.start(); main.post(loop) }
+  fun start() { if (running) return; running = true; stability.start(); pose.start(); main.post(loop) }
 
   /** Pause/background: frost, drop readiness, cancel the scene job. */
   fun stop() {
-    running = false; main.removeCallbacks(loop); stability.stop(); stability.clearReference()
+    running = false; main.removeCallbacks(loop); stability.stop(); stability.clearReference(); pose.stop()
     job?.cancel(); job = null
     coord.reset(now())
   }
@@ -98,5 +104,5 @@ class ViewfinderRuntime(
   fun photoNotReadyReason(): String? = if (bypass) null else coord.photoNotReadyReason()
   fun statusText(): String = if (bypass) "Normal camera (viewfinder bypass)" else coord.statusText()
   fun debug(): String = "state ${coord.state} rev ${coord.sceneRevision} · motion ${"%.2f".format(stability.motion)} · align ${"%.2f".format(stability.alignment)} · " +
-    "gl frames ${glass.frames} up ${glass.uploadedRev} comp ${glass.compositeRev}"
+    "tilt ${"%.1f".format(pose.tilt)}° · gl frames ${glass.frames} up ${glass.uploadedRev} comp ${glass.compositeRev}"
 }

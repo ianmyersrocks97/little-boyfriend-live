@@ -32,6 +32,10 @@ class GlassFilter : BaseFilterRender() {
   @Volatile var bypass = false
   /** Receives a tiny RGBA-derived luma grid ~8 Hz for background stability (GL thread). */
   @Volatile var onSample: ((ByteArray, Int, Int) -> Unit)? = null
+  /** AR hold pose (set by the runtime); drives depth parallax and the out-of-zone blur. */
+  @Volatile var pose: PoseTracker? = null
+  /** Depth effect strength 0..1 (Settings > Scene). 0 = flat plate. */
+  @Volatile var depth = 0.6f
 
   @Volatile var uploadedRev = -1L; private set
   @Volatile var compositeRev = -1L; private set
@@ -131,6 +135,14 @@ class GlassFilter : BaseFilterRender() {
     var o = if (snap != null) RevealMath.sample(snap, nowMs) else Optics(1f, 1f)
     val sceneOk = sceneTex != 0 && snap != null && (sceneRev == snap.rev || snap.state == VState.REACQUIRING)
     if (!sceneOk) o = Optics(1f, 1f)     // never expose a missing or stale surround; stay frosted
+    // AR hold zone: sharp inside safeDeg of the locked pose, blurs out completely by limitDeg (coordinator rescans past it)
+    val held = sceneOk && (snap?.state == VState.REVEALING || snap?.state == VState.FOCUSED)
+    val pz = if (held) pose else null
+    if (pz != null && co != null) o = Optics(o.scale, maxOf(o.defocus, RevealMath.smoothstep(co.cfg.safeDeg, co.cfg.limitDeg, pz.tilt)))
+    // spatial-scene parallax: aim offset as a fraction of the safe zone, near-surround shifts most, the live hole never moves
+    val safe = co?.cfg?.safeDeg ?: 15f
+    parX = if (pz != null) (pz.yaw / safe).coerceIn(-1.5f, 1.5f) * PARALLAX * depth else 0f
+    parY = if (pz != null) (pz.pitch / safe).coerceIn(-1.5f, 1.5f) * PARALLAX * depth else 0f
 
     if (trial) {
       // trial composite: the full scene visible, through the real shader path, before any reveal may start
@@ -207,6 +219,9 @@ class GlassFilter : BaseFilterRender() {
     return ok
   }
 
+  private var parX = 0f
+  private var parY = 0f
+
   private fun dropScene() {
     if (sceneTex != 0) { glDeleteTextures(1, intArrayOf(sceneTex), 0); sceneTex = 0 }
     sceneRev = -1
@@ -232,6 +247,7 @@ class GlassFilter : BaseFilterRender() {
       glUniform1f(p.u("uK"), GLASS_K)
       glUniform1f(p.u("uR2Max"), 0.25f * aspect * aspect + 0.25f)
       glUniform1f(p.u("uHas"), if (hasScene) 1f else 0f)
+      glUniform2f(p.u("uPar"), parX, -parY)          // scene coords are top-down: aiming up pulls the near surround down
     }
   }
 
@@ -279,6 +295,8 @@ class GlassFilter : BaseFilterRender() {
     const val RH = 512
     /** Refraction strength: 0.10 -> ~3% centre magnification, edge samples never leave the picture. */
     private const val GLASS_K = 0.10f
+    /** Max near-surround shift in scene units at the edge of the safe zone (depth = 1). Sign/feel is a device-tuning knob. */
+    private const val PARALLAX = 0.05f
 
     private const val VERT = """
 attribute vec4 aPosition;
@@ -327,6 +345,7 @@ precision highp float;
 uniform sampler2D uLive; uniform sampler2D uScene;
 uniform vec2 uC; uniform vec2 uCz;
 uniform float uS, uZ, uAspect, uK, uR2Max, uHas;
+uniform vec2 uPar;
 varying vec2 v;
 void main() {
   vec2 o = vec2(v.x, 1.0 - v.y);
@@ -339,7 +358,11 @@ void main() {
   float inl = step(0.0, ls.x) * step(ls.x, 1.0) * step(0.0, ls.y) * step(ls.y, 1.0);
   vec2 lc = clamp(ls, 0.0, 1.0);
   vec3 live = texture2D(uLive, vec2(lc.x, 1.0 - lc.y)).rgb;
-  vec4 sur = uHas > 0.5 ? texture2D(uScene, clamp(q, 0.0, 1.0)) : vec4(0.0);
+  // Depth: the live hole is the focus plane; surround gets nearer the further it is from the hole (box walls/floor reach toward you).
+  vec2 hd = max(abs(q - uC) - vec2(uS * 0.5), 0.0);
+  float near = smoothstep(0.0, 0.40, length(hd * vec2(uAspect, 1.0)));
+  vec2 qs = q + (uPar + (uC - q) * 2.0 * length(uPar)) * near;      // shift by depth + matching overscan so edges never smear in
+  vec4 sur = uHas > 0.5 ? texture2D(uScene, clamp(qs, 0.0, 1.0)) : vec4(0.0);
   vec3 col = sur.rgb + (live * inl + vec3(0.04) * (1.0 - inl)) * (1.0 - sur.a);   // surround is premultiplied, hole is transparent
   gl_FragColor = vec4(col, 1.0);
 }

@@ -98,3 +98,50 @@ class StabilityAnalyzer(ctx: Context) : SensorEventListener {
     private const val EMA = 0.25f
   }
 }
+
+/** Pure pose math on SensorManager rotation matrices (row-major 3x3, world = R * device). */
+object PoseMath {
+  /**
+   * Where the camera (device -Z) now points, seen from the locked reference pose: [yawDeg] (+ = right), [pitchDeg] (+ = up),
+   * [tiltDeg] = total angle between the two aim directions. Roll around the lens axis is ignored.
+   */
+  fun relative(ref: FloatArray, cur: FloatArray): FloatArray {
+    val w = floatArrayOf(-cur[2], -cur[5], -cur[8])
+    val fx = ref[0] * w[0] + ref[3] * w[1] + ref[6] * w[2]
+    val fy = ref[1] * w[0] + ref[4] * w[1] + ref[7] * w[2]
+    val fz = ref[2] * w[0] + ref[5] * w[1] + ref[8] * w[2]
+    val deg = (180.0 / Math.PI).toFloat()
+    return floatArrayOf(kotlin.math.atan2(fx, -fz) * deg, kotlin.math.atan2(fy, -fz) * deg, kotlin.math.acos((-fz).coerceIn(-1f, 1f)) * deg)
+  }
+}
+
+/**
+ * AR hold pose: game rotation vector (gyro+accel, no magnetometer jumps). [lock] when the scene starts revealing; the GL thread
+ * reads [yaw]/[pitch] for depth parallax every frame and the coordinator gets [tilt] for the hold zone. Rotation only, no translation
+ * (ponytail: no ARCore; walking is caught by the shake guard, ARCore anchor if true world-locking is needed).
+ */
+class PoseTracker(ctx: Context) : SensorEventListener {
+  private val sm = ctx.getSystemService(Context.SENSOR_SERVICE) as SensorManager
+  private val cur = FloatArray(9)
+  @Volatile private var ref: FloatArray? = null
+  @Volatile private var wantLock = false
+  @Volatile var yaw = 0f; private set
+  @Volatile var pitch = 0f; private set
+  @Volatile var tilt = 0f; private set
+  val locked get() = ref != null
+
+  fun start() { sm.getDefaultSensor(Sensor.TYPE_GAME_ROTATION_VECTOR)?.let { sm.registerListener(this, it, SensorManager.SENSOR_DELAY_GAME) } }
+  fun stop() { sm.unregisterListener(this); clear() }
+  fun lock() { wantLock = true }
+  fun clear() { wantLock = false; ref = null; yaw = 0f; pitch = 0f; tilt = 0f }
+
+  override fun onSensorChanged(e: SensorEvent) {
+    SensorManager.getRotationMatrixFromVector(cur, e.values)
+    if (wantLock) { ref = cur.copyOf(); wantLock = false }
+    val r = ref ?: return
+    val p = PoseMath.relative(r, cur)
+    yaw = p[0]; pitch = p[1]; tilt = p[2]
+  }
+
+  override fun onAccuracyChanged(s: Sensor?, a: Int) {}
+}

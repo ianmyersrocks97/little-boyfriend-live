@@ -71,6 +71,8 @@ class MainActivity : Activity(), ConnectChecker {
   private var sceneStyle = SceneStyle.CARDBOARD
   private var revealSec = 8f
   private var stabSec = 2f
+  private var holdDeg = 15f
+  private var depthAmt = 0.6f
   private var sceneScale = 0.60f
   private var sceneModel = SceneModel.SMALL
   private val models by lazy { ModelManager(this) }
@@ -152,6 +154,7 @@ class MainActivity : Activity(), ConnectChecker {
     sceneModel = runCatching { SceneModel.valueOf(prefs.getString("sceneModel", null) ?: "") }.getOrDefault(SceneModel.SMALL)
     if (sceneModel == SceneModel.SMALL && !models.installed(Models.SMALL) && models.unmetered()) models.download(Models.SMALL) { vf.useSource(sourceFor(sceneModel), vfConfig()) }
     revealSec = prefs.getFloat("revealSec", 8f); stabSec = prefs.getFloat("stabSec", 2f); sceneScale = prefs.getFloat("sceneScale", 0.60f)
+    holdDeg = prefs.getFloat("holdDeg", 15f); depthAmt = prefs.getFloat("depthAmt", 0.6f); glass.depth = depthAmt
     voiceOn = prefs.getBoolean("voiceOn", false)
     voiceSpeech = prefs.getBoolean("voiceSpeech", false)
     voiceOct = VoiceMath.snap(prefs.getFloat("voiceOct", VoiceMath.OCT_DEFAULT), VoiceMath.OCT_MIN, VoiceMath.OCT_MAX)
@@ -470,7 +473,7 @@ class MainActivity : Activity(), ConnectChecker {
 
   private fun applyFrame() = frameUi.setLook(frameIdx, stripMode)
 
-  private fun vfConfig() = VConfig(stabilityMs = (stabSec * 1000).toLong(), revealMs = (revealSec * 1000).toLong(), finalScale = sceneScale, primaryIsLocal = sceneModel == SceneModel.PROCEDURAL)
+  private fun vfConfig() = VConfig(stabilityMs = (stabSec * 1000).toLong(), revealMs = (revealSec * 1000).toLong(), finalScale = sceneScale, safeDeg = holdDeg, limitDeg = holdDeg + 10f, primaryIsLocal = sceneModel == SceneModel.PROCEDURAL)
   private fun applyVf() = vf.setConfig(vfConfig(), sceneStyle)
 
   /** Secondary panel. Opening it never touches the camera session. */
@@ -601,9 +604,11 @@ class MainActivity : Activity(), ConnectChecker {
         panel.addView(slider("Reveal duration s", 3f, 12f, revealSec) { revealSec = it; prefs.edit().putFloat("revealSec", it).apply(); applyVf() })
         panel.addView(slider("Final scene scale (live area)", 0.45f, 0.85f, sceneScale) { sceneScale = it; prefs.edit().putFloat("sceneScale", it).apply(); applyVf() })
         panel.addView(slider("Stability window s", 1f, 5f, stabSec) { stabSec = it; prefs.edit().putFloat("stabSec", it).apply(); applyVf() })
+        panel.addView(slider("Safe hold angle °", 5f, 30f, holdDeg) { holdDeg = it; prefs.edit().putFloat("holdDeg", it).apply(); applyVf() })
+        panel.addView(slider("Depth effect", 0f, 1f, depthAmt) { depthAmt = it; glass.depth = it; prefs.edit().putFloat("depthAmt", it).apply() })
         panel.addView(btn("Re-scan now") { vf.rescan() })
         panel.addView(label("Starts frosted, waits for a steady phone, prepares an offline surround, then pulls back automatically. " +
-          "Walking in front of a still phone does not restart it; moving the phone does. Photo unlocks when the scene is focused; recording is always available.\n" + vf.debug()))
+          "Once revealed, aim anywhere inside the safe angle: the surround shifts with depth; past it the view blurs out, then rescans. Photo unlocks when the scene is focused; recording is always available.\n" + vf.debug()))
         panel.addView(btn("Refresh") { showTab("Scene") })
       }
       "Camera" -> {

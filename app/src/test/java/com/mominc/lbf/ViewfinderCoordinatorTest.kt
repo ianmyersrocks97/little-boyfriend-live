@@ -24,7 +24,8 @@ class ViewfinderCoordinatorTest {
   private var uploaded = -1L; private var composite = -1L; private var failed = -1L
   private var align = 0f
   private var surface = true
-  private fun sig() = Signals(surface, motion, align, uploaded, composite, failed)
+  private var tilt = 0f
+  private fun sig() = Signals(surface, motion, align, uploaded, composite, failed, tilt)
   private fun step(ms: Long = 100) { t += ms; c.update(t, sig()) }
   private fun run(ms: Long) { var e = 0L; while (e < ms) { step(); e += 100 } }
 
@@ -35,6 +36,16 @@ class ViewfinderCoordinatorTest {
     toPreparing(); c.onSceneResult(c.sceneRevision, true, true, t); assertEquals(VState.VALIDATING, c.state)
     glReady(); run(400); assertEquals(VState.REVEALING, c.state); run(8_100); assertEquals(VState.FOCUSED, c.state)
   }
+
+  @Test fun heldSceneSurvivesWobbleAndAimInsideZoneButNotPastLimit() {
+    toFocused()
+    motion = 2f; align = 3f; tilt = 20f; run(2_000)          // hand wobble + background drift + aim inside 25 deg limit
+    assertEquals(VState.FOCUSED, c.state)
+    motion = 0f; tilt = 26f; run(100); assertEquals(VState.FOCUSED, c.state)   // debounced
+    run(200); assertEquals(VState.REACQUIRING, c.state)
+  }
+
+  @Test fun realShakeBreaksHeldScene() { toFocused(); motion = 5f; step(); assertEquals(VState.REACQUIRING, c.state) }
 
   @Test fun coldStartStaysScanningUntilSurfaceReady() {
     surface = false; run(5_000); assertEquals(VState.SCANNING, c.state)
@@ -113,7 +124,7 @@ class ViewfinderCoordinatorTest {
 
   @Test fun disturbanceWhileFocusedReacquiresThenScans() {
     toFocused(); val rev = c.sceneRevision
-    motion = 2f; step(100); assertEquals("debounce: one tick is not enough", VState.FOCUSED, c.state)
+    tilt = 30f; step(100); assertEquals("debounce: one tick is not enough", VState.FOCUSED, c.state)
     run(200); assertEquals(VState.REACQUIRING, c.state); assertTrue(c.sceneRevision > rev)
     val o = RevealMath.sample(c.snap, t); assertEquals(0.60f, o.scale, 1e-3f) // starts from the revealed look
     motion = 2f; run(400); assertEquals(VState.SCANNING, c.state)

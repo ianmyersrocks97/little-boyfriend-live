@@ -33,6 +33,12 @@ data class VConfig(
   val alignBudget: Float = 1.0f,
   /** True when the primary SceneSource is already local/procedural (then FALLBACK has nothing better to try). */
   val primaryIsLocal: Boolean = true,
+  /** AR hold zone (Phase 3): once the scene is up, aiming within [safeDeg] of the locked pose stays sharp, blur ramps to
+   *  [limitDeg], beyond it (for [moveDebounceMs]) the scene is dropped and rescanned. Small hand motion no longer invalidates. */
+  val safeDeg: Float = 15f,
+  val limitDeg: Float = 25f,
+  /** Normalised motion that still breaks a held scene (a real shake/swing, not a hand wobble). */
+  val shakeAbove: Float = 4f,
 ) {
   val reacqMs get() = reacquireMs.coerceIn(120, 250)
   val scale get() = finalScale.coerceIn(0.45f, 0.85f)
@@ -46,6 +52,8 @@ data class Signals(
   val glUploadedRev: Long,
   val glCompositeRev: Long,
   val glFailedRev: Long,
+  /** Angle from the pose locked at reveal start, degrees (0 when no pose is locked). */
+  val tiltDeg: Float = 0f,
 )
 
 /** The conjunctive readiness gate. Every field must hold for the SAME current revision. */
@@ -127,6 +135,7 @@ class ViewfinderCoordinator(var cfg: VConfig = VConfig(), private val host: View
   private var stillSince = -1L
   private var cooldownUntil = 0L
   private var phaseStart = 0L
+  private var tiltOutSince = -1L
 
   fun checks(sig: Signals, now: Long): Checks {
     val rev = snap.rev
@@ -146,7 +155,10 @@ class ViewfinderCoordinator(var cfg: VConfig = VConfig(), private val host: View
     trackMotion(now, sig.motion)
     // Surface/context lost (pause, recreation): old texture handles are invalid, readiness is re-earned from scratch.
     if (!sig.surfaceReady && state != VState.SCANNING) { reset(now); return }
-    val disturbed = (moving && movingSince >= 0 && now - movingSince >= cfg.moveDebounceMs) || sig.alignment > cfg.alignBudget
+    val held = state == VState.REVEALING || state == VState.FOCUSED
+    if (sig.tiltDeg <= cfg.limitDeg) tiltOutSince = -1L else if (tiltOutSince < 0) tiltOutSince = now
+    val disturbed = if (held) (tiltOutSince >= 0 && now - tiltOutSince >= cfg.moveDebounceMs) || sig.motion > cfg.shakeAbove
+      else (moving && movingSince >= 0 && now - movingSince >= cfg.moveDebounceMs) || sig.alignment > cfg.alignBudget
     when (state) {
       VState.SCANNING -> if (sig.surfaceReady && now >= cooldownUntil && !moving) enter(VState.SETTLING, now)
       VState.SETTLING -> when {

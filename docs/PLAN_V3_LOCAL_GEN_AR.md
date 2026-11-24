@@ -79,3 +79,13 @@ edits per use-local-agents rule.
 ## Open
 - Large model: SD1.5-inpaint ONNX vs MediaPipe path decided by the spike.
 - Web version of the AR camera: not planned; the APK is the camera.
+
+## Phase 3 status (0.6.0, branch w/local-gen): AR hold zone + spatial depth, NOT device-tested
+Ian 24 Nov: after loading, the phone can be held within a safe angle; the out-of-focus house gets an iPhone-Spatial-Scene-style depth effect.
+- `PoseTracker` (Stability.kt): game rotation vector, pose locked when the reveal starts. `PoseMath.relative` -> yaw/pitch/tilt (unit-tested).
+- Coordinator: in REVEALING/FOCUSED, hand wobble / background drift no longer invalidate. Only aim past `limitDeg` (debounced) or a real shake (`shakeAbove` = 4x) rescans.
+- GlassFilter: defocus = smoothstep(safeDeg, limitDeg, tilt) -> fully blurred at the limit. COMPOSE_FRAG shifts the surround by aim x depth
+  (depth = distance from the live hole, so the hole/focus plane never moves; matching overscan stops edge smear). Headless WebGL render checked.
+- Settings > Scene: "Safe hold angle" (5-30, default 15; limit = +10) and "Depth effect" (0-1, default 0.6).
+- Not done: ARCore translation/world anchor and distance-based focus (plan above). Rotation-only covers "hold in a safe angle"; add ARCore if walking around the box is wanted.
+- Device knobs: `PARALLAX` (0.05) sign/strength in GlassFilter, `shakeAbove`.
