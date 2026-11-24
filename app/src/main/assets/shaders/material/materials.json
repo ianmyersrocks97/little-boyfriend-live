@@ -1,0 +1,13 @@
+{ "schema": 1, "version": "m1",
+  "materials": [
+    { "id": "original", "name": "Original", "status": "ship", "passes": [] },
+    { "id": "anime_cel", "name": "Anime", "status": "ship",
+      "passes": [ {"frag": "anime_cel_h.glsl", "scale": 0.5}, {"frag": "anime_cel_v.glsl", "scale": 0.5}, {"frag": "anime_cel.glsl", "scale": 1.0} ],
+      "textures": [] },
+    { "id": "graphite", "name": "Pencil", "status": "ship",
+      "passes": [ {"frag": "graphite_blur.glsl", "scale": 0.5}, {"frag": "graphite.glsl", "scale": 1.0} ],
+      "textures": ["textures/hatch_a.png", "textures/hatch_b.png", "textures/paper_tooth.png"] },
+    { "id": "soft_pixel", "name": "Soft Pixel", "status": "ship",
+      "passes": [ {"frag": "soft_pixel.glsl", "scale": 1.0} ],
+      "textures": [] }
+  ] }
