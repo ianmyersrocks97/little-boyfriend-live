@@ -33,10 +33,10 @@ async function video(ms, hue) {
   return {blob: new Blob(chunks, {type: mime.split(';')[0]}), w: 216, h: 384, durMs: ms};
 }
 // n items, every 5th a video (two recorded clips reused: recording is real-time)
-window.seed = async (n, {videos = true} = {}) => {
+window.seed = async (n, {videos = true, every = 5} = {}) => {
   const clips = videos ? [await video(1500, 20), await video(1500, 200)] : [];
   for (let i = 0; i < n; i++) {
-    if (videos && i % 5 === 2) await store.save({kind: 'video', ...clips[(i / 5 | 0) % 2]});
+    if (videos && i % every === (every === 1 ? 0 : 2)) await store.save({kind: 'video', ...clips[i % 2]});
     else await store.save({kind: 'photo', ...await photo(i)});
     if (i % 50 === 0) log(`seeded ${i + 1}/${n}`);
   }
