@@ -78,7 +78,11 @@ class MainActivity : Activity(), ConnectChecker {
   private lateinit var status: TextView
   private lateinit var chrome: List<View>
   private lateinit var panel: LinearLayout
-  private lateinit var recBtn: Button
+  private lateinit var frameUi: CoachFrameAdapter
+  private lateinit var sheet: View
+  private var sheetBack: Any? = null
+  private var frameIdx = 0
+  private var stripMode = StripMode.COACH
   private lateinit var liveBtn: Button
   private lateinit var abBtn: Button
   private lateinit var presetBtn: Button
@@ -120,6 +124,8 @@ class MainActivity : Activity(), ConnectChecker {
     values = allPresets()[presetName]?.copyOf() ?: Look.BUILT_IN[Look.DEFAULT]!!.copyOf().also { presetName = Look.DEFAULT }
     intensity = prefs.getFloat("intensity", 1f)
     profileIdx = prefs.getInt("profile", 1).coerceIn(0, profiles.lastIndex)
+    frameIdx = FramePalette.clamp(prefs.getInt("frameIdx", 0))
+    stripMode = runCatching { StripMode.valueOf(prefs.getString("stripMode", null) ?: "") }.getOrDefault(StripMode.COACH)
     voiceOn = prefs.getBoolean("voiceOn", false)
     voiceSpeech = prefs.getBoolean("voiceSpeech", false)
     voiceOct = VoiceMath.snap(prefs.getFloat("voiceOct", VoiceMath.OCT_DEFAULT), VoiceMath.OCT_MIN, VoiceMath.OCT_MAX)
@@ -203,7 +209,7 @@ class MainActivity : Activity(), ConnectChecker {
     val s = stream ?: return
     if (s.isRecording) {
       s.stopRecord()
-      recBtn.text = "● REC"
+      frameUi.setRecording(false, 0)
       val speed = values[Look.idx("speed")]
       recFile?.let { f ->
         export.enqueue(f, speed, profiles[profileIdx].bitrate) { r ->
@@ -218,7 +224,7 @@ class MainActivity : Activity(), ConnectChecker {
     val dir = getExternalFilesDir("rec")!!.apply { mkdirs() }
     val f = File(dir, "LBF_" + SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date()) + ".mp4")
     recFile = f; recStart = SystemClock.elapsedRealtime()
-    recBtn.text = "■ STOP"
+    frameUi.setRecording(true, 0)
     s.startRecord(f.absolutePath) { }
   }
 
@@ -357,25 +363,36 @@ class MainActivity : Activity(), ConnectChecker {
   private fun buildUi() {
     window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
     val root = FrameLayout(this).apply { setBackgroundColor(Color.BLACK) }
-    val frame = AspectFrame(this)
+    frameUi = CoachFrameAdapter(this)
     surface = SurfaceView(this)
     guides = GuideView(this)
-    frame.addView(surface, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
-    frame.addView(guides, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
-    root.addView(frame, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT, Gravity.CENTER))
-
+    frameUi.window.addView(surface, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
+    frameUi.window.addView(guides, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
     status = TextView(this).apply {
-      setTextColor(Color.WHITE); textSize = 12f; setBackgroundColor(0x99000000.toInt()); setPadding(16, 8, 16, 8)
+      setTextColor(Color.WHITE); textSize = 10f; setBackgroundColor(0x66000000); setPadding(dp(8), dp(3), dp(8), dp(3))
     }
-    root.addView(status, FrameLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT, Gravity.TOP))
+    frameUi.window.addView(status, FrameLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT, Gravity.TOP))
+    root.addView(frameUi, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
+    applyFrame()
 
-    val bottom = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(0xCC000000.toInt()) }
+    // ---- bottom rail: five independent actions (plan v2 §4.0) + gear for the secondary panel
+    frameUi.colorBtn.setOnClickListener { frameIdx = FramePalette.next(frameIdx); prefs.edit().putInt("frameIdx", frameIdx).apply(); applyFrame() }
+    frameUi.stripBtn.setOnClickListener { stripMode = FramePalette.nextStrip(stripMode); prefs.edit().putString("stripMode", stripMode.name).apply(); applyFrame() }
+    frameUi.photoBtn.setOnClickListener { takePhoto() }
+    frameUi.recBtn.setOnClickListener { toggleRecord() }
+    frameUi.galleryBtn.setOnClickListener { openGallery() }
+    frameUi.gearBtn.setOnClickListener { setSheet(sheet.visibility != View.VISIBLE) }
+
+    // ---- secondary panel: Look, Motion, Voice, Scene, saved speed, stream ... (hidden until the gear is tapped)
+    val bottom = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(0xF0000000.toInt()); visibility = View.GONE }
+    sheet = bottom
     panel = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(16, 0, 16, 0) }
     val panelScroll = ScrollView(this).apply { addView(panel); visibility = View.GONE }
     bottom.addView(panelScroll, LinearLayout.LayoutParams(MATCH_PARENT, (resources.displayMetrics.heightPixels * 0.38).toInt()))
 
     val tabs = row()
-    listOf("Look", "Motion", "Voice", "Camera", "Presets", "Output", "Diag").forEach { t ->
+    tabs.addView(btn("✕ Close") { setSheet(false) }.apply { contentDescription = "Close settings" })
+    listOf("Look", "Motion", "Voice", "Scene", "Camera", "Presets", "Output", "Diag").forEach { t ->
       tabs.addView(btn(t) {
         if (panelScroll.visibility == View.VISIBLE && currentTab == t) panelScroll.visibility = View.GONE
         else { panelScroll.visibility = View.VISIBLE; showTab(t) }
@@ -386,15 +403,12 @@ class MainActivity : Activity(), ConnectChecker {
     val actions = row()
     abBtn = btn("A/B: FX") { filter.bypass = !filter.bypass; finish.bypass = filter.bypass; abBtn.text = if (filter.bypass) "A/B: RAW" else "A/B: FX" }
     presetBtn = btn(presetName) { pickPreset() }
-    recBtn = btn("● REC") { toggleRecord() }
     liveBtn = btn("◉ LIVE") { toggleLive() }
     motionBtn = btn(motionLabel()) { filter.motionBypass = !filter.motionBypass; pushLook(); if (currentTab == "Motion") showTab("Motion") }
     voiceBtn = btn("Voice: off") { voiceOn = !voiceOn; pushVoice(); if (currentTab == "Voice") showTab("Voice") }
-    actions.addView(abBtn); actions.addView(motionBtn); actions.addView(voiceBtn); actions.addView(presetBtn); actions.addView(recBtn); actions.addView(liveBtn)
-    actions.addView(btn("📷 Photo") { takePhoto() })
+    actions.addView(abBtn); actions.addView(motionBtn); actions.addView(voiceBtn); actions.addView(presetBtn); actions.addView(liveBtn)
     speedBtn = btn("Saved 1x") { cycleSpeed() }
     actions.addView(speedBtn)
-    actions.addView(btn("Gallery") { openGallery() })
     actions.addView(btn("⟲ Cam") { cam?.switchCamera() })
     actions.addView(btn("Guides") { guides.show = !guides.show; guides.invalidate() })
     actions.addView(btn("Clean") { setClean(true) })
@@ -413,12 +427,26 @@ class MainActivity : Activity(), ConnectChecker {
       }
     }
     chrome = listOf(status, bottom)
-    root.setOnApplyWindowInsetsListener { v, insets ->
+    root.setOnApplyWindowInsetsListener { _, insets ->
       val bars = insets.getInsets(android.view.WindowInsets.Type.systemBars() or android.view.WindowInsets.Type.displayCutout())
-      status.translationY = bars.top.toFloat(); bottom.setPadding(0, 0, 0, bars.bottom)
+      frameUi.setInsets(bars.top, bars.bottom); bottom.setPadding(0, 0, 0, bars.bottom)
       insets
     }
     setContentView(root)
+  }
+
+  private fun applyFrame() = frameUi.setLook(frameIdx, stripMode)
+
+  /** Secondary panel. Opening it never touches the camera session. */
+  private fun setSheet(open: Boolean) {
+    sheet.visibility = if (open) View.VISIBLE else View.GONE
+    if (open) showTab(currentTab)
+    if (Build.VERSION.SDK_INT >= 33) {
+      if (open && sheetBack == null) {
+        val cb = OnBackInvokedCallback { setSheet(false) }
+        onBackInvokedDispatcher.registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT, cb); sheetBack = cb
+      } else if (!open) (sheetBack as? OnBackInvokedCallback)?.let { onBackInvokedDispatcher.unregisterOnBackInvokedCallback(it); sheetBack = null }
+    }
   }
 
   private fun showTab(t: String) {
@@ -587,7 +615,9 @@ class MainActivity : Activity(), ConnectChecker {
 
   private fun setClean(on: Boolean) {
     clean = on
-    chrome.forEach { it.visibility = if (on) View.GONE else View.VISIBLE }
+    chrome.forEach { it.visibility = if (on || it === sheet) View.GONE else View.VISIBLE }
+    frameUi.setChromeVisible(!on)
+    if (on) setSheet(false)
     guides.hideAll = on; guides.invalidate()
     if (Build.VERSION.SDK_INT >= 33) {
       if (on) {
@@ -598,7 +628,7 @@ class MainActivity : Activity(), ConnectChecker {
   }
 
   @Deprecated("pre-33 back handling")
-  override fun onBackPressed() { if (::gallery.isInitialized && gallery.onBack()) return; if (clean) setClean(false) else @Suppress("DEPRECATION") super.onBackPressed() }
+  override fun onBackPressed() { if (::gallery.isInitialized && gallery.onBack()) return; if (::sheet.isInitialized && sheet.visibility == View.VISIBLE) { setSheet(false); return }; if (clean) setClean(false) else @Suppress("DEPRECATION") super.onBackPressed() }
 
   private fun onThermal(s: Int) {
     thermal = s
@@ -610,6 +640,7 @@ class MainActivity : Activity(), ConnectChecker {
 
   private fun tick() {
     val s = stream
+    frameUi.setRecording(s?.isRecording == true, ((SystemClock.elapsedRealtime() - recStart) / 1000).toInt())
     val rec = if (s?.isRecording == true) " ● REC ${(SystemClock.elapsedRealtime() - recStart) / 1000}s" else ""
     val live = when (net) {
       Net.IDLE -> if (netDetail.isNotEmpty()) " · $netDetail" else ""
@@ -628,9 +659,15 @@ class MainActivity : Activity(), ConnectChecker {
 
   override fun onPause() {
     super.onPause()
+    frameUi.setAnimating(false)
     // MVP: visible-activity only. Never keep capturing in the background.
     stream?.let { if (it.isRecording) toggleRecord() }
     if (stream?.isStreaming == true || net == Net.RECONNECTING) stopLive("Stopped: app left foreground")
+  }
+
+  override fun onResume() {
+    super.onResume()
+    if (::frameUi.isInitialized) frameUi.setAnimating(true)
   }
 
   override fun onDestroy() {
