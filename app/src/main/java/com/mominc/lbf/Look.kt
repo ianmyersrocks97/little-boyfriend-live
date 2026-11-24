@@ -30,8 +30,8 @@ object Look {
     Param("tint", "Tint (− green, + magenta)", -1f, 1f, 0f, since = 2),
     Param("vibrance", "Vibrance", 0f, 1f, 0f, since = 2),
     Param("rolloff", "Highlight roll-off", 0f, 1f, 0f, since = 2),
-    Param("grain", "Film grain", 0f, 1f, 0f, since = 2),
-    Param("grainSize", "Grain size px", 1f, 4f, null, since = 2, def = 1.5f),
+    Param("grain", "Film grain (>1 = heavy)", 0f, 3f, 0f, since = 2),
+    Param("grainSize", "Grain size px", 1f, 8f, null, since = 2, def = 1.5f),
     Param("speed", "Saved speed ×", 1f, 2f, null, since = 2, def = 1f),
   )
   val N = PARAMS.size
@@ -46,6 +46,8 @@ object Look {
   // Columns follow PARAMS order; first 13 are the schema-1 columns. Starting values, not calibrated.
   private fun v1(vararg v: Float) = v + floatArrayOf(0f, 0f, 0f, 0f, 0f, 1.5f, 1f) // schema-2 tail = neutral colour, no grain, 1x
   val BUILT_IN: LinkedHashMap<String, FloatArray> = linkedMapOf(
+    "Strong Miniature" to strong(1.75f),
+    "Strong Miniature — Reference" to strong(1f),
     // Stronger miniature (plan v2 §5/§6/§7): 10 Hz poses, 1.5x saved speed, indoor colour (cool the warm room,
     // vibrance, highlight roll-off), Low grain. Distinct from Classic; never overwrites a saved preset.
     "Stronger miniature" to floatArrayOf(.50f, .36f, .25f, .85f, .95f, 56f, 0f, 1.12f, 1.12f, 1f, .10f, .08f, 10f,
@@ -55,10 +57,23 @@ object Look {
     "Extreme" to v1(.52f, .22f, .25f, .95f, 1f, 80f, 0f, 1.40f, 1.20f, 1f, 0f, .12f, 10f),
     "Ocular natural" to v1(.50f, .65f, .25f, .20f, .30f, 18f, 0f, 1.03f, 1.04f, 1f, 0f, .03f, 0f),
   )
+  /**
+   * Strong Miniature (handoff §5.1). Table values mapped 1:1 (intensity is the separate master = 1.0; angle degrees; radius px).
+   * NOT in the table, kept from the previous default "Stronger miniature": saturation 1.12, contrast 1.12, gamma 1, exposure +0.10,
+   * cadence 10, saved speed 1.5x (the true saturation of the reference screenshot is not visible, so it is carried over, not guessed).
+   */
+  private fun strong(grain: Float) = floatArrayOf(.80f, .40f, .38f, .75f, .85f, 41.3f, -.36f, 1.12f, 1.12f, 1f, .10f, .18f, 10f,
+    -.12f, -.09f, .52f, .44f, grain, 4f, 1.5f)
+  /** Grain slider -> shader amplitude multiplier. Identical to the slider up to 1 (legacy look unchanged); above 1 it keeps rising, 2x steeper. */
+  fun grainAmp(g: Float) = if (g <= 1f) g else 1f + (g - 1f) * 2f
+  /** Rec.709 luma (display-referred, same space the finish grade works in); Black & White sets rgb = this before grain. */
+  fun luma709(r: Float, g: Float, b: Float) = 0.2126f * r + 0.7152f * g + 0.0722f * b
   /** Name used before schema 2 for the 15 Hz look; stored prefs map it to [CLASSIC]. */
   const val LEGACY_DEFAULT = "Little Boyfriend"
   const val CLASSIC = "Classic"
-  const val DEFAULT = "Stronger miniature"
+  /** Previous factory default; kept as a built-in and as the default for installs that already had a saved choice. */
+  const val LEGACY_STRONGER = "Stronger miniature"
+  const val DEFAULT = "Strong Miniature"
 
   /** Intensity master: 0 = neutral look, 1 = preset. Geometry and motion cadence are not interpolated
    *  (motion has its own one-tap Natural bypass, plan v2 §5.5). */
