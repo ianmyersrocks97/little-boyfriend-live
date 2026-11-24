@@ -1,3 +1,24 @@
+# CHECKPOINT - 2026-11-24 (v0.4.0, branch w/viewfinder-v2, Gate B viewfinder + Gate C)
+
+**Commits:** 1c271ea frame+rail+panel, 9ced977 coordinator+tests, da21b1b glass/scene/stability/wiring, e0b93ad version. APK dist/LittleBoyfriendLIVE-0.4.0-debug.apk (versionCode 4, dist is git-ignored). Unit tests 54/54.
+
+## What exists
+- Chain: MiniatureFilter (held pose) -> GlassFilter (scene composite, zoom, curved glass, frosted defocus, every tick) -> FinishFilter (grain, last). Frame/rail/gear are views over the SurfaceView, never encoded.
+- CoachFrameAdapter + RailButton: Coach housing port (rail gradient 160deg, 8 bolts, 4-channel 9000 ms strip, aura); nameplate dropped. Window is 9:16 = encoder aspect. Palette = Coach default + 8 hue-knob steps (every 3rd), wraps. Strip button cycles COACH purple / TINTED from frame hue / OFF. Both in prefs (frameIdx, stripMode); repaint only.
+- Rail: frame colour, strip, photo (dimmed until Focused; tap explains), record (REC clock), gallery. Gear opens the old tab panel (+ new Scene tab: bypass, style, reveal s, final scale, stability s, re-scan).
+- ViewfinderCoordinator = Section 9.4 machine with revisions, conjunctive gate (surface, stable, candidate, valid, GL upload, GL trial composite, alignment), hysteresis, cooldown, retries, fallback, surface-loss reset. RevealMath: log-scale smoothstep zoom, defocus smoothstep(0.10,0.85). Thresholds in VConfig / StabilityAnalyzer are starting values.
+- SceneSource interface (Gate D plugs in); ProceduralSceneSource draws cardboard + dollhouse with a transparent live hole (validated by pixel probes).
+- Stability = gyro + accel jerk + 24x42 background luma diff at ~8 Hz, centre downweighted.
+
+## Not verified (no device; emulator will not boot)
+Everything visual and GL: shader compile, frame look vs Coach screenshots, strip animation, scene art, reveal smoothness, stability thresholds, photo after Focused, record through reveal, preview-vs-encoder crop. 
+
+## Next
+Install on Pixel, tune thresholds/blur radius, check cold-start frosted frame. Gate D generation client.
+
+---
+(previous checkpoint, v0.3.0)
+
 # CHECKPOINT - 2026-11-23 (v0.3.0, branch w/viewfinder-v2, engine half of Gate A + B)
 
 **Objective:** plan docs/PLAN_V2_COACH_FRAME.md Gate A + the Gate B pieces that do not need the Coach frame UI. Map: docs/IMPL_MAP_V2.md.
