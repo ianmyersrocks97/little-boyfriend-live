@@ -123,6 +123,9 @@ class MainActivity : Activity(), ConnectChecker {
 
   // ---- look state (UI thread owns it; filter gets an immutable copy) ----
   private var presetName = Look.DEFAULT
+  /** Extreme 8 Live (TempoModel) + its anticipation switch. Prefs "tempoLive"/"anticipate"; factory ON only for a brand-new install. */
+  private var tempoLive = false
+  private var anticipate = true
   private var values = Look.BUILT_IN[Look.DEFAULT]!!.copyOf()
   private var intensity = 1f
   private var locked = false
@@ -150,6 +153,9 @@ class MainActivity : Activity(), ConnectChecker {
     if (presetName == Look.LEGACY_DEFAULT && !allPresets().containsKey(presetName)) presetName = Look.CLASSIC
     values = allPresets()[presetName]?.copyOf() ?: Look.BUILT_IN[Look.DEFAULT]!!.copyOf().also { presetName = Look.DEFAULT }
     intensity = prefs.getFloat("intensity", 1f)
+    // Factory default (new install only): Extreme 8 Live. Existing users keep their saved motion; nothing saved is overwritten.
+    if (!prefs.contains("tempoLive")) prefs.edit().putBoolean("tempoLive", prefs.all.isEmpty()).apply()
+    tempoLive = prefs.getBoolean("tempoLive", false); anticipate = prefs.getBoolean("anticipate", true)
     profileIdx = prefs.getInt("profile", 1).coerceIn(0, profiles.lastIndex)
     frameIdx = FramePalette.clamp(prefs.getInt("frameIdx", 0))
     stripMode = runCatching { StripMode.valueOf(prefs.getString("stripMode", null) ?: "") }.getOrDefault(StripMode.COACH)
@@ -164,6 +170,7 @@ class MainActivity : Activity(), ConnectChecker {
     voiceSpeech = prefs.getBoolean("voiceSpeech", false)
     voiceOct = VoiceMath.snap(prefs.getFloat("voiceOct", VoiceMath.OCT_DEFAULT), VoiceMath.OCT_MIN, VoiceMath.OCT_MAX)
     voiceSemi = VoiceMath.snap(prefs.getFloat("voiceSemi", VoiceMath.SEMI_DEFAULT), VoiceMath.SEMI_MIN, VoiceMath.SEMI_MAX)
+    vf.stability.let { st -> filter.phoneMotion = { st.motion } } // vf is lazy: needs sceneModel/style above
     buildUi()
     pushLook()
     Thread { runCatching { repo.resumeRename() } }.start()
@@ -356,6 +363,7 @@ class MainActivity : Activity(), ConnectChecker {
   private fun pushLook() {
     val eff = Look.effective(values, intensity)
     filter.params = eff; finish.params = eff
+    filter.tempo = tempoLive; filter.anticipate = anticipate
     guides.invalidate()
     presetBtn.text = presetName
     if (::motionBtn.isInitialized) motionBtn.text = motionLabel()
@@ -364,10 +372,11 @@ class MainActivity : Activity(), ConnectChecker {
 
   private fun motionLabel(): String {
     val f = values[Look.idx("cadence")]
-    return if (filter.motionBypass || f <= 0f || f >= 30f) "Motion: Natural" else "Motion: ${f.roundToInt()}"
+    return if (filter.motionBypass || (!tempoLive && (f <= 0f || f >= 30f))) "Motion: Natural" else if (tempoLive) "Motion: 8 Live" else "Motion: ${f.roundToInt()}"
   }
 
-  private fun setCadence(fps: Float) {
+  private fun setCadence(fps: Float, live: Boolean = false) {
+    tempoLive = live; prefs.edit().putBoolean("tempoLive", live).apply()
     values = values.copyOf().also { it[Look.idx("cadence")] = fps }
     filter.motionBypass = false
     pushLook()
@@ -562,9 +571,16 @@ class MainActivity : Activity(), ConnectChecker {
         val cur = if (filter.motionBypass) 0f else values[Look.idx("cadence")]
         val r = row()
         Cadence.PRESETS.forEach { (name, fps) ->
-          r.addView(btn((if (cur == fps || (fps == 0f && cur >= 30f)) "✓ " else "") + name) { setCadence(fps); showTab("Motion") })
+          val live = name == Cadence.LIVE
+          val on = if (live) tempoLive && !filter.motionBypass else !tempoLive && (cur == fps || (fps == 0f && cur >= 30f))
+          r.addView(btn((if (on) "✓ " else "") + name) { setCadence(fps, live); showTab("Motion") })
         }
         panel.addView(HorizontalScrollView(this).apply { addView(r) })
+        panel.addView(toggle("Anticipation hold + 1.5x catch-up (Extreme 8 Live; off = plain 8 fps)", anticipate) {
+          anticipate = it; prefs.edit().putBoolean("anticipate", it).apply(); pushLook(); showTab("Motion")
+        })
+        if (tempoLive && anticipate) panel.addView(label("Extreme 8 Live shows the picture ~150 ms late (frozen 250 ms before a movement, then 1.5x catch-up); " +
+          "the microphone stays live, so audio runs ahead of the picture."))
         panel.addView(label("Motion cadence = how many NEW images per second you see. Output stays 30 fps with fresh timestamps; " +
           "held images repeat. Real time and your voice are never sped up or delayed. 15 and 10 give the most even rhythm; " +
           "20/12/8 alternate hold lengths on a 30 fps stream. Move quickly and use bright light — a short shutter makes it crisper " +
@@ -742,7 +758,7 @@ class MainActivity : Activity(), ConnectChecker {
 
   private fun motionDiag(): String {
     val st = filter.stats
-    return "Output ticks: ${"%.1f".format(st.ticksPerSec)}/s  (capture ≈ output, 30 fps camera)\n" +
+    return (if (filter.tempoStatus.isNotEmpty()) "Tempo: ${filter.tempoStatus}\n" else "") + "Output ticks: ${"%.1f".format(st.ticksPerSec)}/s  (capture ≈ output, 30 fps camera)\n" +
       "Unique images: ${"%.1f".format(st.uniquePerSec)}/s   Intentional holds: ${"%.1f".format(st.heldPerSec)}/s\n" +
       "Accidental cadence misses (no camera frame in slot): ${st.misses}"
   }
@@ -818,7 +834,7 @@ class MainActivity : Activity(), ConnectChecker {
     val st = filter.stats
     val vfail = if (voiceOn && voice?.failed == true) " · ⛔ VOICE DSP FAILED — MUTED" else ""
     val vs = vf.statusText().let { if (it.isEmpty()) "" else "$it · " }
-    status.text = "$vs${profiles[profileIdx].name}$vfail · out ${"%.0f".format(st.ticksPerSec)} · unique ${"%.0f".format(st.uniquePerSec)} fps${if (filter.bypass) " · RAW" else ""}$rec$live$hot"
+    status.text = "$vs${profiles[profileIdx].name}$vfail · out ${"%.0f".format(st.ticksPerSec)} · unique ${"%.0f".format(st.uniquePerSec)} fps${if (filter.tempoStatus.isNotEmpty()) " · ${filter.tempoStatus} · picture delayed — audio live" else ""}${if (filter.bypass) " · RAW" else ""}$rec$live$hot"
     main.postDelayed(::tick, 500)
   }
 

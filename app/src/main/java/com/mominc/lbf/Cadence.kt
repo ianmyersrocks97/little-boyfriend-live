@@ -45,9 +45,11 @@ class Cadence {
   fun resetWindow() { ticks = 0; refreshes = 0 }
 
   companion object {
+    /** 8 fps + anticipation hold + 1.5x catch-up ([TempoModel]); same cadence as Exp 8, different time model. */
+    const val LIVE = "Extreme 8 Live"
     const val DUP_NS = 4_000_000L
     const val HALF_TICK_NS = 1_000_000_000L / 60
     /** Motion presets: label -> unique images/sec (0 = Natural). */
-    val PRESETS = linkedMapOf("Natural" to 0f, "Light 20" to 20f, "LB 15" to 15f, "Clay 12" to 12f, "Extreme 10" to 10f, "Exp 8" to 8f)
+    val PRESETS = linkedMapOf("Natural" to 0f, "Light 20" to 20f, "LB 15" to 15f, "Clay 12" to 12f, "Extreme 10" to 10f, "Exp 8" to 8f, LIVE to 8f)
   }
 }
