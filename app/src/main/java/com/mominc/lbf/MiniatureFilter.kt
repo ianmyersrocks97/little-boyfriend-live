@@ -32,6 +32,15 @@ class MiniatureFilter : BaseFilterRender() {
   /** Id of the camera pose currently held in the output texture (increments on each accepted pose). GL-thread write. */
   @Volatile var frameId = 0L
     private set
+  /** Extreme 8 Live (handoff 3): 150 ms buffered lag, 250 ms anticipation hold, 1.5x catch-up. UI sets; GL thread reads. */
+  @Volatile var tempo = false
+  /** Motion-settings switch: false = plain 8 fps stop-motion (no ring, no lag, no holds). */
+  @Volatile var anticipate = true
+  /** Phone-motion level (Stability.motion, 1.0 = moved); suppresses/aborts holds. */
+  @Volatile var phoneMotion: () -> Float = { 0f }
+  /** Debug counters for the status overlay ("" when tempo is off). GL-thread write. */
+  @Volatile var tempoStatus = ""
+    private set
   /** Per-second diagnostics, published from the GL thread. */
   @Volatile var stats = Stats(0f, 0f, 0f, 0L)
     private set
@@ -48,6 +57,7 @@ class MiniatureFilter : BaseFilterRender() {
   private lateinit var blur: Prog
   private lateinit var composite: Prog
   private lateinit var copy: Prog
+  private lateinit var down: Prog
 
   private val levels = 4
   private val lvW = IntArray(levels); private val lvH = IntArray(levels)
@@ -58,6 +68,18 @@ class MiniatureFilter : BaseFilterRender() {
   private val cadence = Cadence()
   private var windowStart = 0L
   private var needsRender = true
+
+  // Tempo ring: owned textures (slot = frame id % size) + one FBO we re-attach per copy; ~RING_BUDGET bytes total.
+  private var model: TempoModel? = null
+  private var ringTex: IntArray? = null
+  private val ringFbo = IntArray(1)
+  private val lf = IntArray(1); private val lr = IntArray(1); private val lt = IntArray(1)
+  private var lumaW = 32; private var lumaH = 32
+  private var lumaBuf: ByteBuffer? = null
+  private var lumaPrev: ByteArray? = null
+  private val onsetDet = MotionOnset()
+  private var shownId = -1L
+  private var tempoUnique = 0
 
   init {
     val quad = floatArrayOf(
@@ -74,6 +96,8 @@ class MiniatureFilter : BaseFilterRender() {
     blur = Prog(GlUtil.createProgram(VERT, BLUR_FRAG))
     composite = Prog(GlUtil.createProgram(VERT, COMPOSITE_FRAG))
     copy = Prog(GlUtil.createProgram(VERT, COPY_FRAG))
+    down = Prog(GlUtil.createProgram(VERT, DOWN_FRAG))
+    model = null; ringTex = null; shownId = -1 // GL context/size changed: old textures are gone
     var w = width; var h = height
     for (i in 0 until levels) {
       w = max(1, w / 2); h = max(1, h / 2)
@@ -94,19 +118,28 @@ class MiniatureFilter : BaseFilterRender() {
     // the 2nd call must not count as a tick or re-render. Output FBO already holds the image.
     if (cadence.isDuplicate(now)) return
     val p = params
-    cadence.uniqueFps = if (motionBypass) 0f else p[I_CADENCE]
-    val fresh = cadence.tick(now) || needsRender
-    publishStats(now)
+    val live = tempo && anticipate && !motionBypass
+    cadence.uniqueFps = if (motionBypass) 0f else if (tempo) 8f else p[I_CADENCE]
+    if (live) ingest(now) else freeRing()
+    var fresh = cadence.tick(now) || needsRender
+    var srcTex = previousTexId
+    if (live && fresh) {
+      val m = model!!
+      val id = m.select()
+      fresh = id != shownId || needsRender
+      if (fresh) { srcTex = ringTex!![(id % m.capacity).toInt()]; shownId = id; tempoUnique++ }
+    }
+    publishStats(now, live)
     // Hold = don't touch our output texture; encoder still gets a frame with a fresh PTS this tick.
     if (!fresh) return
     needsRender = false
-    frameId++
+    frameId++ // = selected pose changed (grain-seed hook for the look worker)
 
     val out = getRenderHandler().fboId[0]
     if (bypass || Look.isBlurNeutral(p)) {
-      pass(copy, out, width, height) { bindTex(copy, "uTex", 0, previousTexId) }
+      pass(copy, out, width, height) { bindTex(copy, "uTex", 0, srcTex) }
     } else {
-      var src = previousTexId
+      var src = srcTex
       for (i in 0 until levels) {
         val w = lvW[i]; val h = lvH[i]
         pass(blur, tfA[i][0], w, h) {
@@ -121,7 +154,7 @@ class MiniatureFilter : BaseFilterRender() {
       }
       pass(composite, out, width, height) {
         val c = composite
-        bindTex(c, "s0", 0, previousTexId)
+        bindTex(c, "s0", 0, srcTex)
         for (i in 0 until levels) bindTex(c, "s${i + 1}", i + 1, otA[i][0])
         glUniform1f(c.u("uFocusY"), p[Look.idx("focusY")])
         glUniform1f(c.u("uWidth"), p[Look.idx("focusWidth")])
@@ -140,13 +173,68 @@ class MiniatureFilter : BaseFilterRender() {
     renderMs = (System.nanoTime() - now) / 1e6f
   }
 
-  private fun publishStats(now: Long) {
+  private fun publishStats(now: Long, live: Boolean) {
     if (windowStart == 0L) windowStart = now
     val dt = now - windowStart
     if (dt < 1_000_000_000L) return
     val k = 1e9f / dt
-    stats = Stats(cadence.ticks * k, cadence.refreshes * k, (cadence.ticks - cadence.refreshes) * k, cadence.misses)
-    cadence.resetWindow(); windowStart = now
+    val uq = if (live) tempoUnique else cadence.refreshes
+    stats = Stats(cadence.ticks * k, uq * k, (cadence.ticks - uq) * k, cadence.misses)
+    val m = model
+    tempoStatus = if (live && m != null) "${m.state} lag ${(m.lag(now / 1e9) * 1000).toInt()}ms ring ${m.count}/${m.capacity} uniq ${"%.1f".format(uq * k)}/s sel #$shownId holds ${m.events}" else ""
+    tempoUnique = 0; cadence.resetWindow(); windowStart = now
+  }
+
+  /** Copy this camera frame into its ring slot, then feed the motion detector from a tiny luma readback (every frame; sync ~4 KB). */
+  private fun ingest(nowNs: Long) {
+    val t = nowNs / 1e9
+    var m = model
+    if (m == null) {
+      val slots = (RING_BUDGET / (width.toLong() * height * 4)).toInt().coerceIn(8, 22)
+      m = TempoModel(slots).also { model = it }
+      val tex = IntArray(slots)
+      glGenTextures(slots, tex, 0)
+      for (x in tex) {
+        glBindTexture(GL_TEXTURE_2D, x)
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, width, height, 0, GL_RGBA, GL_UNSIGNED_BYTE, null)
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR); glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR)
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE); glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE)
+      }
+      ringTex = tex
+      glGenFramebuffers(1, ringFbo, 0)
+      lumaH = (lumaW * height.toFloat() / width).toInt().coerceIn(16, 64)
+      initFBO(lumaW, lumaH, lf, lr, lt)
+      lumaBuf = ByteBuffer.allocateDirect(lumaW * lumaH * 4).order(ByteOrder.nativeOrder())
+      shownId = -1; lumaPrev = null; onsetDet.reset()
+    }
+    val before = m.head
+    val id = m.onFrame(t)
+    if (id <= before) { shownId = -1; lumaPrev = null; onsetDet.reset() } // timestamp reset: ring + state cleared together
+    m.advance(t)
+    val tex = ringTex!![(id % m.capacity).toInt()]
+    glBindFramebuffer(GL_FRAMEBUFFER, ringFbo[0])
+    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, tex, 0)
+    pass(copy, ringFbo[0], width, height) { bindTex(copy, "uTex", 0, previousTexId) }
+    // ponytail: sparse 3x3 box into a 32 px wide grid; readback stalls the GL thread a little, PBO if profiling says so.
+    pass(down, lf[0], lumaW, lumaH) { bindTex(down, "uTex", 0, tex); glUniform2f(down.u("uCell"), 1f / lumaW, 1f / lumaH) }
+    val b = lumaBuf!!; b.clear()
+    glReadPixels(0, 0, lumaW, lumaH, GL_RGBA, GL_UNSIGNED_BYTE, b)
+    val luma = ByteArray(lumaW * lumaH)
+    for (i in luma.indices) luma[i] = (((b.get(i * 4).toInt() and 255) * 77 + (b.get(i * 4 + 1).toInt() and 255) * 150 + (b.get(i * 4 + 2).toInt() and 255) * 29) shr 8).toByte()
+    val prev = lumaPrev; lumaPrev = luma
+    val phone = phoneMotion()
+    if (phone >= 1f) m.abortHold()
+    if (prev != null) {
+      val onset = onsetDet.feed(t, FrameDiff.score(prev, luma, lumaW, lumaH, 1f), phone >= 0.6f || m.state != TempoModel.State.NORMAL)
+      if (!onset.isNaN()) m.onset(t, onset)
+    }
+  }
+
+  private fun freeRing() {
+    val tex = ringTex ?: return
+    glDeleteTextures(tex.size, tex, 0); glDeleteFramebuffers(1, ringFbo, 0)
+    glDeleteFramebuffers(1, lf, 0); glDeleteRenderbuffers(1, lr, 0); glDeleteTextures(1, lt, 0)
+    ringTex = null; model = null; shownId = -1; needsRender = true
   }
 
   private inline fun pass(prog: Prog, fbo: Int, w: Int, h: Int, uniforms: () -> Unit) {
@@ -172,8 +260,9 @@ class MiniatureFilter : BaseFilterRender() {
   }
 
   override fun release() {
+    freeRing()
     if (::blur.isInitialized) {
-      glDeleteProgram(blur.id); glDeleteProgram(composite.id); glDeleteProgram(copy.id)
+      glDeleteProgram(blur.id); glDeleteProgram(composite.id); glDeleteProgram(copy.id); glDeleteProgram(down.id)
     }
     for (i in 0 until levels) {
       glDeleteFramebuffers(1, tfA[i], 0); glDeleteRenderbuffers(1, trA[i], 0); glDeleteTextures(1, ttA[i], 0)
@@ -185,6 +274,8 @@ class MiniatureFilter : BaseFilterRender() {
     private val I_CADENCE = Look.idx("cadence")
     /** Tap spacing in level texels. 2.0 keeps a 9-tap kernel gap-free with bilinear taps. */
     private const val STEP = 2f
+    /** Tempo ring byte budget: 22 slots at 720x1280 (~81 MB), 15 slots at 1080x1920 (~124 MB). */
+    private const val RING_BUDGET = 128L * 1024 * 1024
 
     private const val VERT = """
 attribute vec4 aPosition;
@@ -197,6 +288,18 @@ precision mediump float;
 uniform sampler2D uTex;
 varying vec2 v;
 void main() { gl_FragColor = texture2D(uTex, v); }
+"""
+    // 3x3 sparse box for the tiny motion-detector grid (RGB; luma computed on CPU).
+    private const val DOWN_FRAG = """
+precision mediump float;
+uniform sampler2D uTex;
+uniform vec2 uCell;
+varying vec2 v;
+void main() {
+  vec3 c = vec3(0.0);
+  for (int i = -1; i <= 1; i++) for (int j = -1; j <= 1; j++) c += texture2D(uTex, v + vec2(float(i), float(j)) * uCell * 0.33).rgb;
+  gl_FragColor = vec4(c / 9.0, 1.0);
+}
 """
     // 9-tap Gaussian via 5 bilinear fetches. Sigma ~1.6 taps * STEP texels per level.
     private const val BLUR_FRAG = """

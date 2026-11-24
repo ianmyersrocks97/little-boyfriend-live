@@ -14,25 +14,25 @@ object FrameDiff {
   /** Weight of the (elliptical) centre region where the subject usually stands. */
   const val CENTRE_WEIGHT = 0.08f
 
-  fun weight(x: Int, y: Int, w: Int, h: Int): Float {
+  fun weight(x: Int, y: Int, w: Int, h: Int, centre: Float = CENTRE_WEIGHT): Float {
     val nx = (x + .5f) / w - .5f; val ny = (y + .5f) / h - .5f
     val e = (nx / .30f) * (nx / .30f) + (ny / .33f) * (ny / .33f)
-    return if (e < 1f) CENTRE_WEIGHT else 1f
+    return if (e < 1f) centre else 1f
   }
 
   /**
    * Weighted mean absolute luma change in 0..1 after removing each frame's own weighted mean (so auto-exposure / lighting
    * level shifts do not count as motion). Same-size grids only; otherwise 0.
    */
-  fun score(a: ByteArray, b: ByteArray, w: Int, h: Int): Float {
+  fun score(a: ByteArray, b: ByteArray, w: Int, h: Int, centre: Float = CENTRE_WEIGHT): Float {
     if (a.size != w * h || b.size != w * h) return 0f
     var sw = 0f; var ma = 0f; var mb = 0f
-    for (y in 0 until h) for (x in 0 until w) { val k = weight(x, y, w, h); val i = y * w + x; sw += k; ma += k * (a[i].toInt() and 255); mb += k * (b[i].toInt() and 255) }
+    for (y in 0 until h) for (x in 0 until w) { val k = weight(x, y, w, h, centre); val i = y * w + x; sw += k; ma += k * (a[i].toInt() and 255); mb += k * (b[i].toInt() and 255) }
     ma /= sw; mb /= sw
     var s = 0f
     for (y in 0 until h) for (x in 0 until w) {
       val i = y * w + x
-      s += weight(x, y, w, h) * abs(((a[i].toInt() and 255) - ma) - ((b[i].toInt() and 255) - mb))
+      s += weight(x, y, w, h, centre) * abs(((a[i].toInt() and 255) - ma) - ((b[i].toInt() and 255) - mb))
     }
     return s / sw / 255f
   }
