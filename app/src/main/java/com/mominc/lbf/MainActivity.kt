@@ -40,6 +40,7 @@ import android.window.OnBackInvokedCallback
 import android.window.OnBackInvokedDispatcher
 import com.pedro.common.ConnectChecker
 import com.pedro.encoder.input.sources.OrientationForced
+import com.pedro.encoder.input.sources.audio.MicrophoneSource
 import com.pedro.encoder.input.sources.video.Camera2Source
 import com.pedro.library.generic.GenericStream
 import org.json.JSONObject
@@ -76,6 +77,13 @@ class MainActivity : Activity(), ConnectChecker {
   private lateinit var abBtn: Button
   private lateinit var presetBtn: Button
   private lateinit var motionBtn: Button
+  private lateinit var voiceBtn: Button
+  private var voice: VoiceChain? = null
+  private var voiceOn = false
+  private var voiceSpeech = false
+  private var voiceOct = VoiceMath.OCT_DEFAULT
+  private var voiceSemi = VoiceMath.SEMI_DEFAULT
+  private var voiceTestResult = ""
 
   // ---- look state (UI thread owns it; filter gets an immutable copy) ----
   private var presetName = Look.DEFAULT
@@ -103,6 +111,10 @@ class MainActivity : Activity(), ConnectChecker {
     values = allPresets()[presetName]?.copyOf() ?: Look.BUILT_IN[Look.DEFAULT]!!.copyOf().also { presetName = Look.DEFAULT }
     intensity = prefs.getFloat("intensity", 1f)
     profileIdx = prefs.getInt("profile", 1).coerceIn(0, profiles.lastIndex)
+    voiceOn = prefs.getBoolean("voiceOn", false)
+    voiceSpeech = prefs.getBoolean("voiceSpeech", false)
+    voiceOct = VoiceMath.snap(prefs.getFloat("voiceOct", VoiceMath.OCT_DEFAULT), VoiceMath.OCT_MIN, VoiceMath.OCT_MAX)
+    voiceSemi = VoiceMath.snap(prefs.getFloat("voiceSemi", VoiceMath.SEMI_DEFAULT), VoiceMath.SEMI_MIN, VoiceMath.SEMI_MAX)
     buildUi()
     pushLook()
     val need = arrayOf(Manifest.permission.CAMERA, Manifest.permission.RECORD_AUDIO)
@@ -125,6 +137,11 @@ class MainActivity : Activity(), ConnectChecker {
     stream = s
     if (!prepare()) return
     s.getGlInterface().setFilter(filter)
+    // Miniature Voice: on the existing mic PCM, before AAC → reaches MP4 and RTMP. No second mic.
+    val chain = VoiceChain(48000, runCatching { NativeTransposer.forVoice(48000, 32768) }.getOrNull())
+    (s.audioSource as? MicrophoneSource)?.setAudioEffect(chain)
+    voice = chain
+    pushVoice()
     s.getStreamClient().setReTries(StreamTarget.BACKOFF_S.size)
     surface.holder.addCallback(object : SurfaceHolder.Callback {
       override fun surfaceCreated(holder: SurfaceHolder) { if (!s.isOnPreview) s.startPreview(surface) }
@@ -157,6 +174,15 @@ class MainActivity : Activity(), ConnectChecker {
   }
 
   private val cam get() = stream?.videoSource as? Camera2Source
+
+  private fun voiceValue() = if (voiceSpeech) voiceSemi else voiceOct
+  private fun pushVoice() {
+    voice?.apply { targetRatio = VoiceMath.ratio(voiceSpeech, voiceValue()); enabled = voiceOn }
+    prefs.edit().putBoolean("voiceOn", voiceOn).putBoolean("voiceSpeech", voiceSpeech)
+      .putFloat("voiceOct", voiceOct).putFloat("voiceSemi", voiceSemi).apply()
+    if (::voiceBtn.isInitialized) voiceBtn.text = if (!voiceOn) "Voice: off"
+      else if (voiceSpeech) "Voice: +${"%.2f".format(voiceSemi)} st" else "Voice: +${"%.2f".format(voiceOct)} oct"
+  }
 
   // ------------------------------------------------------------------ record
 
@@ -323,7 +349,7 @@ class MainActivity : Activity(), ConnectChecker {
     bottom.addView(panelScroll, LinearLayout.LayoutParams(MATCH_PARENT, (resources.displayMetrics.heightPixels * 0.38).toInt()))
 
     val tabs = row()
-    listOf("Look", "Motion", "Camera", "Presets", "Output", "Diag").forEach { t ->
+    listOf("Look", "Motion", "Voice", "Camera", "Presets", "Output", "Diag").forEach { t ->
       tabs.addView(btn(t) {
         if (panelScroll.visibility == View.VISIBLE && currentTab == t) panelScroll.visibility = View.GONE
         else { panelScroll.visibility = View.VISIBLE; showTab(t) }
@@ -337,7 +363,8 @@ class MainActivity : Activity(), ConnectChecker {
     recBtn = btn("● REC") { toggleRecord() }
     liveBtn = btn("◉ LIVE") { toggleLive() }
     motionBtn = btn(motionLabel()) { filter.motionBypass = !filter.motionBypass; pushLook(); if (currentTab == "Motion") showTab("Motion") }
-    actions.addView(abBtn); actions.addView(motionBtn); actions.addView(presetBtn); actions.addView(recBtn); actions.addView(liveBtn)
+    voiceBtn = btn("Voice: off") { voiceOn = !voiceOn; pushVoice(); if (currentTab == "Voice") showTab("Voice") }
+    actions.addView(abBtn); actions.addView(motionBtn); actions.addView(voiceBtn); actions.addView(presetBtn); actions.addView(recBtn); actions.addView(liveBtn)
     actions.addView(btn("⟲ Cam") { cam?.switchCamera() })
     actions.addView(btn("Guides") { guides.show = !guides.show; guides.invalidate() })
     actions.addView(btn("Clean") { setClean(true) })
@@ -383,6 +410,55 @@ class MainActivity : Activity(), ConnectChecker {
           "(shutter control not wired yet; the phone's auto exposure is in charge)."))
         panel.addView(label(motionDiag()))
         panel.addView(btn("Refresh counters") { showTab("Motion") })
+      }
+      "Voice" -> {
+        val v = voice
+        panel.addView(btn(if (voiceOn) "✓ Miniature Voice ON (tap = bypass)" else "Miniature Voice OFF (tap to enable)") {
+          voiceOn = !voiceOn; pushVoice(); showTab("Voice")
+        })
+        val mr = row()
+        mr.addView(btn((if (!voiceSpeech) "✓ " else "") + "Miniature (octaves)") { voiceSpeech = false; pushVoice(); showTab("Voice") })
+        mr.addView(btn((if (voiceSpeech) "✓ " else "") + "Speech-friendly (semitones)") { voiceSpeech = true; pushVoice(); showTab("Voice") })
+        panel.addView(mr)
+        val (mn, mx) = if (voiceSpeech) VoiceMath.SEMI_MIN to VoiceMath.SEMI_MAX else VoiceMath.OCT_MIN to VoiceMath.OCT_MAX
+        val lbl = label(VoiceMath.label(voiceSpeech, voiceValue())).apply { setTextColor(Color.WHITE); textSize = 15f }
+        panel.addView(lbl)
+        val sb = SeekBar(this).apply {
+          max = ((mx - mn) / VoiceMath.STEP).roundToInt()
+          progress = ((voiceValue() - mn) / VoiceMath.STEP).roundToInt()
+          minimumHeight = dp(40)
+          setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(sb: SeekBar, p: Int, fromUser: Boolean) {
+              if (!fromUser) return
+              val x = mn + p * VoiceMath.STEP
+              if (voiceSpeech) voiceSemi = x else voiceOct = x
+              lbl.text = VoiceMath.label(voiceSpeech, x); pushVoice()
+            }
+            override fun onStartTrackingTouch(sb: SeekBar) {}
+            override fun onStopTrackingTouch(sb: SeekBar) {}
+          })
+        }
+        panel.addView(sb)
+        panel.addView(label(
+          "⚠ Extreme pitch. +4 oct makes every frequency ×16 (150 Hz voice → 2.4 kHz); at +6 only sound below ~375 Hz survives. " +
+          "Speech may be shrill or unintelligible. No speaker monitoring — check with headphones at LOW volume. " +
+          "Affects recording and LIVE audio; video and motion cadence are independent.\n" +
+          "Bench test (PC, same DSP): a speech recognizer understood 0 words at +3…+6 oct and 100% at Speech-friendly +4 st."))
+        panel.addView(label(when {
+          v == null -> "Voice DSP: not ready (camera/mic not started)"
+          v.failed && voiceOn -> "⛔ Voice DSP FAILED — audio is MUTED. Turn Miniature Voice OFF to send your normal mic."
+          v.failed -> "Voice DSP unavailable (${NativeTransposer.loadError?.message ?: "error"}); normal mic in use."
+          else -> "DSP latency ${"%.0f".format(v.latencyMs)} ms (always applied, so bypass never jumps) · load ${"%.0f".format(v.load * 100)}% of real time"
+        }))
+        panel.addView(btn("Run tone self-test (~10 s)") {
+          voiceTestResult = "Running…"; showTab("Voice")
+          Thread {
+            val r = runCatching { VoiceSelfTest.run() }.getOrElse { "FAIL: ${it.message}" }
+            android.util.Log.i("LBFVoiceTest", r)
+            main.post { voiceTestResult = r; if (currentTab == "Voice") showTab("Voice") }
+          }.start()
+        })
+        if (voiceTestResult.isNotEmpty()) panel.addView(label(voiceTestResult))
       }
       "Camera" -> {
         val c = cam
@@ -451,6 +527,7 @@ class MainActivity : Activity(), ConnectChecker {
       appendLine("Camera ids: ${runCatching { c?.camerasAvailable()?.joinToString() }.getOrNull()}")
       appendLine("Zoom range: ${runCatching { c?.getZoomRange() }.getOrNull()}")
       appendLine("Thermal status: $thermal")
+      appendLine("Voice: ${if (voiceOn) VoiceMath.label(voiceSpeech, voiceValue()) else "off"} · latency ${"%.0f".format(voice?.latencyMs ?: 0f)} ms · load ${"%.0f".format((voice?.load ?: 0f) * 100)}%${if (voice?.failed == true) " · FAILED" else ""}")
       appendLine("Net: $net $netDetail")
       appendLine("Mic: ${if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) "granted" else "denied"}")
     }
@@ -503,7 +580,8 @@ class MainActivity : Activity(), ConnectChecker {
       else -> ""
     }
     val st = filter.stats
-    status.text = "${profiles[profileIdx].name} · out ${"%.0f".format(st.ticksPerSec)} · unique ${"%.0f".format(st.uniquePerSec)} fps${if (filter.bypass) " · RAW" else ""}$rec$live$hot"
+    val vf = if (voiceOn && voice?.failed == true) " · ⛔ VOICE DSP FAILED — MUTED" else ""
+    status.text = "${profiles[profileIdx].name}$vf · out ${"%.0f".format(st.ticksPerSec)} · unique ${"%.0f".format(st.uniquePerSec)} fps${if (filter.bypass) " · RAW" else ""}$rec$live$hot"
     main.postDelayed(::tick, 500)
   }
 
@@ -518,6 +596,7 @@ class MainActivity : Activity(), ConnectChecker {
     super.onDestroy()
     main.removeCallbacksAndMessages(null)
     stream?.release()
+    voice?.release()
   }
 
   // ------------------------------------------------------------------ small view helpers

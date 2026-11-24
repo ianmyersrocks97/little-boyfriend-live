@@ -1,0 +1,1 @@
+D:\Repos\little-boyfriend-live\app\src\main\cpp\CMakeLists.txt

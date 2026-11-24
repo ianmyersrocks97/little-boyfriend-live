@@ -1,0 +1,27 @@
+{
+  "buildFiles": [
+    "D:\\Repos\\little-boyfriend-live\\app\\src\\main\\cpp\\CMakeLists.txt"
+  ],
+  "cleanCommandsComponents": [
+    [
+      "D:\\Tools\\Android\\cmake\\3.31.6\\bin\\ninja.exe",
+      "-C",
+      "D:\\Repos\\little-boyfriend-live\\app\\.cxx\\Debug\\fe5i45p6\\x86_64",
+      "clean"
+    ]
+  ],
+  "buildTargetsCommandComponents": [
+    "D:\\Tools\\Android\\cmake\\3.31.6\\bin\\ninja.exe",
+    "-C",
+    "D:\\Repos\\little-boyfriend-live\\app\\.cxx\\Debug\\fe5i45p6\\x86_64",
+    "{LIST_OF_TARGETS_TO_BUILD}"
+  ],
+  "libraries": {
+    "minivoice::@6890427a1f51a3e7e1df": {
+      "artifactName": "minivoice",
+      "abi": "x86_64",
+      "output": "D:\\Repos\\little-boyfriend-live\\app\\build\\intermediates\\cxx\\Debug\\fe5i45p6\\obj\\x86_64\\libminivoice.so",
+      "runtimeFiles": []
+    }
+  }
+}

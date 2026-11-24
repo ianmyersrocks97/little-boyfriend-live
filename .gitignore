@@ -5,3 +5,7 @@ local.properties
 *.jks
 .idea/
 *.iml
+dist/
+tools/voice-harness/*.exe
+tools/voice-harness/*.obj
+tools/voice-harness/*.f32

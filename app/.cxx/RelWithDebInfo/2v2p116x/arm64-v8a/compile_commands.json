@@ -1,0 +1,8 @@
+[
+{
+  "directory": "D:/Repos/little-boyfriend-live/app/.cxx/RelWithDebInfo/2v2p116x/arm64-v8a",
+  "command": "D:\\Tools\\Android\\ndk\\29.0.14206865\\toolchains\\llvm\\prebuilt\\windows-x86_64\\bin\\clang++.exe --target=aarch64-none-linux-android29 --sysroot=D:/Tools/Android/ndk/29.0.14206865/toolchains/llvm/prebuilt/windows-x86_64/sysroot -Dminivoice_EXPORTS -ID:/Repos/little-boyfriend-live/app/src/main/cpp/third_party/signalsmith-stretch/include -ID:/Repos/little-boyfriend-live/app/src/main/cpp/third_party/signalsmith-linear/include -g -DANDROID -fdata-sections -ffunction-sections -funwind-tables -fstack-protector-strong -no-canonical-prefixes -D_FORTIFY_SOURCE=2 -Wformat -Werror=format-security   -O2 -g -DNDEBUG -fPIC -O3 -Wno-deprecated-declarations -o CMakeFiles\\minivoice.dir\\minivoice.cpp.o -c D:\\Repos\\little-boyfriend-live\\app\\src\\main\\cpp\\minivoice.cpp",
+  "file": "D:\\Repos\\little-boyfriend-live\\app\\src\\main\\cpp\\minivoice.cpp",
+  "output": "CMakeFiles\\minivoice.dir\\minivoice.cpp.o"
+}
+]

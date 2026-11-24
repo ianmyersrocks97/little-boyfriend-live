@@ -12,11 +12,13 @@
 - Stream-key hygiene: RootEncoder Log calls rerouted to NoLog at build time (ASM) + R8 strips Log in release.
 - Thermal: status shown; CRITICAL stops record/stream.
 
+- **v0.2.0 Miniature Voice** (patch): exact +3…+6 oct (default +4) + separate Speech-friendly semitones; native Signalsmith DSP with anti-alias; 64 ms latency; bypass keeps timing; mute on failure. Host acceptance PASS; see VOICE_PATCH.md.
+
 ## Evidence
 DEVICE_TESTS.md. 15/15 unit tests. Emulator only — **no Pixel run yet**.
 
 ## Next
-1. Pixel 10 install + DEVICE_TESTS checklist (band orientation, 15 fps cadence, A/V, thermal at 1080p).
+1. Pixel 10 install + DEVICE_TESTS checklist + Voice tab self-test (band orientation, 15 fps cadence, A/V, thermal at 1080p).
 2. G0: Ian checks TikTok LIVE Center for an RTMPS URL/key (TIKTOK_GATE.md).
 3. Shutter 1/120–1/250 control (needs Camera2 manual sensor access beyond RootEncoder's API).
 4. 60 fps capture option; thermal downgrade ladder; foreground service only if background is needed.

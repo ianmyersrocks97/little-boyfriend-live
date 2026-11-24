@@ -1,0 +1,5 @@
+# ninja log v6
+2	2125	8171824218759827	CMakeFiles/minivoice.dir/minivoice.cpp.o	d894eb5c32fc8444
+2142	2255	8171824240168379	D:/Repos/little-boyfriend-live/app/build/intermediates/cxx/RelWithDebInfo/2v2p116x/obj/arm64-v8a/libminivoice.so	e0e16c96a5f5dcfb
+7	2212	8171837084720474	CMakeFiles/minivoice.dir/minivoice.cpp.o	d894eb5c32fc8444
+2212	2326	8171837106771128	D:/Repos/little-boyfriend-live/app/build/intermediates/cxx/RelWithDebInfo/2v2p116x/obj/arm64-v8a/libminivoice.so	e0e16c96a5f5dcfb

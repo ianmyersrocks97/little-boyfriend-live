@@ -1,0 +1,155 @@
+{
+ "tones": [
+  {
+   "octaves": 3.0,
+   "want": 800.0,
+   "got": 802.32,
+   "err_pct": 0.289,
+   "ok": true,
+   "rt_load": 0.0073
+  },
+  {
+   "octaves": 3.25,
+   "want": 951.3656920021768,
+   "got": 954.0,
+   "err_pct": 0.277,
+   "ok": true,
+   "rt_load": 0.0072
+  },
+  {
+   "octaves": 3.5,
+   "want": 1131.370849898476,
+   "got": 1131.44,
+   "err_pct": 0.006,
+   "ok": true,
+   "rt_load": 0.0071
+  },
+  {
+   "octaves": 3.75,
+   "want": 1345.4342644059432,
+   "got": 1348.3,
+   "err_pct": 0.213,
+   "ok": true,
+   "rt_load": 0.0071
+  },
+  {
+   "octaves": 4.0,
+   "want": 1600.0,
+   "got": 1600.12,
+   "err_pct": 0.007,
+   "ok": true,
+   "rt_load": 0.0068
+  },
+  {
+   "octaves": 4.25,
+   "want": 1902.7313840043537,
+   "got": 1904.62,
+   "err_pct": 0.099,
+   "ok": true,
+   "rt_load": 0.0072
+  },
+  {
+   "octaves": 4.5,
+   "want": 2262.741699796952,
+   "got": 2265.08,
+   "err_pct": 0.103,
+   "ok": true,
+   "rt_load": 0.0068
+  },
+  {
+   "octaves": 4.75,
+   "want": 2690.8685288118863,
+   "got": 2693.05,
+   "err_pct": 0.081,
+   "ok": true,
+   "rt_load": 0.007
+  },
+  {
+   "octaves": 5.0,
+   "want": 3200.0,
+   "got": 3202.39,
+   "err_pct": 0.075,
+   "ok": true,
+   "rt_load": 0.0074
+  },
+  {
+   "octaves": 5.25,
+   "want": 3805.4627680087074,
+   "got": 3805.92,
+   "err_pct": 0.012,
+   "ok": true,
+   "rt_load": 0.007
+  },
+  {
+   "octaves": 5.5,
+   "want": 4525.483399593904,
+   "got": 4526.59,
+   "err_pct": 0.025,
+   "ok": true,
+   "rt_load": 0.0072
+  },
+  {
+   "octaves": 5.75,
+   "want": 5381.737057623773,
+   "got": 5382.2,
+   "err_pct": 0.009,
+   "ok": true,
+   "rt_load": 0.0072
+  },
+  {
+   "octaves": 6.0,
+   "want": 6400.0,
+   "got": 6401.31,
+   "err_pct": 0.021,
+   "ok": true,
+   "rt_load": 0.0072
+  }
+ ],
+ "alias": [
+  {
+   "octaves": 3,
+   "input_hz": 3500,
+   "would_be_hz": 28000,
+   "out_rel_db": -81.4,
+   "ok": true
+  },
+  {
+   "octaves": 4,
+   "input_hz": 2000,
+   "would_be_hz": 32000,
+   "out_rel_db": -36.4,
+   "ok": true
+  },
+  {
+   "octaves": 5,
+   "input_hz": 1000,
+   "would_be_hz": 32000,
+   "out_rel_db": -35.8,
+   "ok": true
+  },
+  {
+   "octaves": 6,
+   "input_hz": 500,
+   "would_be_hz": 32000,
+   "out_rel_db": -200.0,
+   "ok": true
+  }
+ ],
+ "sweep": {
+  "track_median_err_pct": 3.44,
+  "track_p90_err_pct": 5.27,
+  "above_nyquist_max_rel_db": -31.299999237060547,
+  "worst": [
+   -31.276473999023438,
+   4089.84375,
+   1630.1680078583122
+  ]
+ },
+ "latency": {
+  "reported_samples": 3072,
+  "reported_ms": 64.0,
+  "measured_samples": 3073,
+  "measured_ms": 64.0
+ },
+ "pass": true
+}

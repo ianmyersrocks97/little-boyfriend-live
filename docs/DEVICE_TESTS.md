@@ -20,3 +20,6 @@
 4. Record 20 s of fast movement at Natural, 20, 15, 12, 10. Voice still in sync at the end?
 5. Output -> Quality 1080: still ~30 out? Phone temperature after 10 min?
 6. Stream to the PC receiver: on PC `ffmpeg -listen 1 -i rtmp://0.0.0.0:1935/live/test -c copy test.mp4`; in the app, server `rtmp://<PC-LAN-IP>:1935/live`, key `test`. Then `adb logcat -d | findstr test` must show nothing from the app.
+7. Voice tab → "Run tone self-test": must say PASS, latency ~64 ms, cost well under 50%.
+8. Voice ON at +4 oct, record 20 s talking with headphones at LOW volume; then Speech-friendly +4 st. Toggle the Voice button mid-recording: no click, no timing jump. Check the clip in Gallery has the effect.
+9. Clap test: clap on camera with the voice on; in the clip the sound should land ≤ 80 ms after the hands meet.

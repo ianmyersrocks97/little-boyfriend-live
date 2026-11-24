@@ -12,3 +12,7 @@
 10. **Stream key never persisted** (session only). Keystore storage not built; add only if Ian wants saved keys.
 11. **RootEncoder logs the stream key** (CommandsManager `publish` AMF strings at INFO; `"$cmd failed: $description"` at ERROR). It has no switch, and R8 `-assumenosideeffects` could not strip calls inside its coroutine state machines. Fix: AGP `AsmClassVisitorFactory` reroutes every `android.util.Log` call in `com.pedro.*` to `NoLog`, in both build types. dexdump: 0 remaining calls.
 12. **Thermal:** display + hard stop at CRITICAL only. Full downgrade ladder waits for Pixel measurements.
+13. **Voice DSP = Signalsmith Stretch via NDK**, not RootEncoder's PitchShiftEffect (granular, capped at 3×, would buzz at 16×). Block 3072 for ≤0.3% pitch error at 64 ms latency.
+14. **Anti-alias before the transposer** (8th-order Butterworth at 0.42·sr/ratio). Signalsmith already drops steady tones above Nyquist, but moving tones left −21…−28 dB residue.
+15. **Constant latency, no PTS shift**: the dry path is delayed to match the wet one, so bypass is seamless. Audio runs +64 ms vs video; acceptable within the 80 ms target, revisit if the clap test shows more.
+16. **Host harness compiles the same `minivoice_core.h`** with MSVC, so DSP acceptance runs without a phone.

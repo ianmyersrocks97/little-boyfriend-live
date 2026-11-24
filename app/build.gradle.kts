@@ -32,13 +32,16 @@ androidComponents {
 android {
   namespace = "com.mominc.lbf"
   compileSdk = 37
+  ndkVersion = "29.0.14206865"
   defaultConfig {
     applicationId = "com.mominc.littleboyfriend"
     minSdk = 29
     targetSdk = 37
-    versionCode = 1
-    versionName = "0.1.0"
+    versionCode = 2
+    versionName = "0.2.0"
+    ndk { abiFilters += listOf("arm64-v8a", "x86_64") } // Pixel + emulator
   }
+  externalNativeBuild { cmake { path = file("src/main/cpp/CMakeLists.txt"); version = "3.31.6" } }
   buildTypes {
     release {
       // R8 strips android.util.Log everywhere (RootEncoder logs the stream key). See proguard-rules.pro.

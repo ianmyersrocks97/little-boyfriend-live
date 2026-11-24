@@ -1,0 +1,38 @@
+{
+  "buildFiles": [
+    "D:\\Repos\\little-boyfriend-live\\app\\src\\main\\cpp\\CMakeLists.txt"
+  ],
+  "cleanCommandsComponents": [
+    [
+      "D:\\Tools\\Android\\cmake\\3.31.6\\bin\\ninja.exe",
+      "-C",
+      "D:\\Repos\\little-boyfriend-live\\app\\.cxx\\RelWithDebInfo\\2v2p116x\\x86_64",
+      "clean"
+    ]
+  ],
+  "buildTargetsCommandComponents": [
+    "D:\\Tools\\Android\\cmake\\3.31.6\\bin\\ninja.exe",
+    "-C",
+    "D:\\Repos\\little-boyfriend-live\\app\\.cxx\\RelWithDebInfo\\2v2p116x\\x86_64",
+    "{LIST_OF_TARGETS_TO_BUILD}"
+  ],
+  "libraries": {
+    "minivoice::@6890427a1f51a3e7e1df": {
+      "toolchain": "toolchain",
+      "abi": "x86_64",
+      "artifactName": "minivoice",
+      "output": "D:\\Repos\\little-boyfriend-live\\app\\build\\intermediates\\cxx\\RelWithDebInfo\\2v2p116x\\obj\\x86_64\\libminivoice.so",
+      "runtimeFiles": []
+    }
+  },
+  "toolchains": {
+    "toolchain": {
+      "cCompilerExecutable": "D:\\Tools\\Android\\ndk\\29.0.14206865\\toolchains\\llvm\\prebuilt\\windows-x86_64\\bin\\clang.exe",
+      "cppCompilerExecutable": "D:\\Tools\\Android\\ndk\\29.0.14206865\\toolchains\\llvm\\prebuilt\\windows-x86_64\\bin\\clang++.exe"
+    }
+  },
+  "cFileExtensions": [],
+  "cppFileExtensions": [
+    "cpp"
+  ]
+}

@@ -14,3 +14,5 @@
 -keep,allowoptimization class com.pedro.** { *; }
 -dontwarn com.pedro.**
 -keep class com.mominc.lbf.NoLog { *; }
+# JNI: native method names are resolved by class + method name
+-keep class com.mominc.lbf.NativeTransposer { native <methods>; }
