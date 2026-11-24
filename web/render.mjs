@@ -270,7 +270,7 @@ class Renderer {
     return i;
   }
   setTempo(modeName) {
-    if (!(modeName in MOTION_PRESETS)) throw new Error('unknown tempo mode ' + modeName);
+    if (modeName != null && !(modeName in MOTION_PRESETS)) throw new Error('unknown tempo mode ' + modeName);   // null = the look's own cadence value
     this.tempoMode = modeName; this.needsRender = true;
   }
   setAnticipation(on) { this.anticipate = !!on; this.needsRender = true; }
@@ -298,6 +298,8 @@ class Renderer {
   #setTier(q, why) {
     if (q === this.tier) return;
     this.log.states.push({t: this.lastNow, tier: q, why});
+    if (why === 'misses' && this.lastWhy === 'headroom' && this.lastNow - this.lastTierChange < 20000) this.upBlockedUntil = this.lastNow + 60000;   // stepped up, fell straight back: stop flapping
+    this.lastWhy = why;
     this.tier = q; this.lastTierChange = this.lastNow; this.lowSince = 0; this.headCount = 0; this.#resize();
   }
 
@@ -462,7 +464,7 @@ class Renderer {
     const live = tempoOn && this.anticipate;
     this.cadence.uniqueFps = tempoMode != null ? (tempoOn ? 8 : MOTION_PRESETS[tempoMode]) : p[I('cadence')];
     if (!this.haveCam || (!newFrame && !this.needsRender)) return;
-    if (live) { if (newFrame) this.#ingest(now); } else this.#freeRingIfAny();
+    if (live) { if (newFrame) this.#ingest(now); else if (!this.model) return; } else this.#freeRingIfAny();   // no ring yet (just resized / mode just switched): wait for a camera frame
     let fresh = (newFrame && this.cadence.tick(now)) || this.needsRender;
     let src = this.cam.tex, coverDone = false;
     if (live && fresh) {
@@ -710,7 +712,8 @@ class Renderer {
       return;
     }
     this.lowSince = 0;
-    if (timed && i > 0 && this.tiers.findIndex(t => t.name === this.ceiling) < i) {
+    // step up only when rAF itself runs near 60 Hz (a 30 Hz rAF, e.g. iOS Low Power Mode, is not headroom) and the GPU samples are cheap
+    if (timed && i > 0 && this.dtEma <= Q.slowDtMs && now >= (this.upBlockedUntil || 0) && this.tiers.findIndex(t => t.name === this.ceiling) < i) {
       const up = this.tiers[i - 1], ratio = (up.w * up.h) / (tier.w * tier.h);
       if (this.gpuMs * ratio < Q.upGpuMs) { if (++this.headCount >= Q.upSamples && now - this.lastTierChange > Q.upAfterMs) this.#setTier(up.name, 'headroom'); } else this.headCount = 0;
     }

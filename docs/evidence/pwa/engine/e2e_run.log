@@ -1,0 +1,40 @@
+PASS  check_parity passes  PARITY OK
+PASS  all shaders compile + link  10 programs (miniature.COPY_FRAG miniature.DOWN_FRAG miniature.BLUR_FRAG miniature.COMPOSITE_FRAG glass.COPY_FRAG glass.DOWN_FRAG glass.BLUR_FRAG glass.COMPOSE_FRAG glass.FINAL_FRAG web.COVER_FRAG)
+PASS  renderer programs linked  web.cover, miniature.copy, miniature.blur, miniature.down, miniature.composite, glass.compose, glass.final, finish
+PASS  dollhouse: reveal animation runs (state scanning->revealing->focused, image converges)  meanAbsDiffToFinal early=58.0 400ms=14.2 1200ms=0.00 samples=52 final=focused
+PASS  dollhouse: renders non-blank  std=52.6 mean=101.3 colours=525 (frosted mean=114.8 std=44.5) png=430488B vs frosted 379450B
+PASS  birdhouse: reveal animation runs (state scanning->revealing->focused, image converges)  meanAbsDiffToFinal early=58.1 400ms=28.8 1200ms=0.00 samples=49 final=focused
+PASS  birdhouse: renders non-blank  std=55.3 mean=92.4 colours=505 (frosted mean=105.8 std=53.1) png=523934B vs frosted 496920B
+PASS  mason_jar: reveal animation runs (state scanning->revealing->focused, image converges)  meanAbsDiffToFinal early=61.1 400ms=30.0 1200ms=0.00 samples=50 final=focused
+PASS  mason_jar: renders non-blank  std=53.9 mean=110.2 colours=726 (frosted mean=123.9 std=40.5) png=497170B vs frosted 433168B
+PASS  cardboard_box: reveal animation runs (state scanning->revealing->focused, image converges)  meanAbsDiffToFinal early=44.5 400ms=13.1 1200ms=0.00 samples=110 final=focused
+PASS  cardboard_box: renders non-blank  std=56.6 mean=120.5 colours=531 (frosted mean=121.5 std=34.9) png=447445B vs frosted 421924B
+PASS  frame renders differ between frame ids  {"dollhouse":430488,"birdhouse":523934,"mason_jar":497170,"cardboard_box":447445}
+PASS  dollhouse: reveal filmstrip saved, ends focused  docs/evidence/pwa/engine/dollhouse_reveal_strip.png
+PASS  birdhouse: reveal filmstrip saved, ends focused  docs/evidence/pwa/engine/birdhouse_reveal_strip.png
+PASS  mason_jar: reveal filmstrip saved, ends focused  docs/evidence/pwa/engine/mason_jar_reveal_strip.png
+PASS  cardboard_box: reveal filmstrip saved, ends focused  docs/evidence/pwa/engine/cardboard_box_reveal_strip.png
+PASS  pose: lock at reveal, +8 deg yaw shifts the frame (parallax), +40 deg frosts the picture, null pose returns to rest  {"relA":{"yaw":0,"pitch":0,"tilt":0},"relB":{"yaw":8,"pitch":0,"tilt":7.999999999999981},"tiltC":40,"diffA_B":24.09,"stdA":112.9,"stdC_frosted":8.1,"diffA_afterNull":0}
+      [page] LBF: webgl context lost
+      [page] LBF: webgl context restored
+PASS  webgl context loss + restore: renderer rebuilds, frame reloads, output non-blank  lost=1 reveal=focused std=56.8 colours=336
+PASS  material colour: index 1 recolours the dollhouse plastic (pink -> teal), index 0 restores the original, index wraps  {"diffOriginalToTeal":34.4,"diffOriginalToRestored":0,"roofRGB_original":[217,59,118],"roofRGB_teal":[41,155,145],"wrapIndex":5}
+      tempo page state: {"errs":[],"lost":0,"tm":"Extreme 8 Live","have":true,"info":{"count":22,"capacity":22,"events":3},"stats":{"fps":60.00983767830792,"uniqueFps":7.870142646335465,"ms":3.7239974926074098,"quality":"custom","w":270,"h":480,"held":21.64289227742253,"misses":0,"reveal":"scanning","tempo":"HOLD"}}
+PASS  Extreme 8 Live: ~8 unique frames/s  83 unique over 10.8 s = 7.58/s; normal steps dt=0.124 dsrc=0.125
+PASS  Extreme 8 Live: anticipation hold (frozen >= 280 ms gap in unique frames)  model hold events=3, gaps>=0.28s: 0.37, 0.37
+PASS  Extreme 8 Live: 1.5x catch-up after the hold (source time advances faster than wall time)  catch-up steps: dt=0.133 dsrc=0.200 x1.50 | dt=0.133 dsrc=0.200 x1.50 | dt=0.133 dsrc=0.200 x1.50 | dt=0.133 dsrc=0.200 x1.50 | dt=0.133 dsrc=0.200 x1.50 | dt=0.167 dsrc=0.267 x1.60
+      state sequence of unique frames: WARMUP>NORMAL>CATCH_UP>NORMAL>CATCH_UP>NORMAL
+PASS  photo(): decodable JPEG, 9:16 window  {"type":"image/jpeg","size":109610,"head":[255,216,255],"tail":[255,217],"w":540,"h":960}
+PASS  fake camera <video> drives the renderer (rVFC upload)  {"video":"1280x720","fps":20.6,"uniqueFps":2.9}
+PASS  every setter runs without throwing  {"fps":4.185267857142856,"uniqueFps":2.092633928571428,"ms":1.9799999475479124,"quality":"low","w":360,"h":640,"held":0,"misses":25,"reveal":"revealing","tempo":null}
+      web vs hand-wired native shaders (steady state, neutral look, same fixture): [{"id":"dollhouse","state":"focused","meanAbsDiff":0.057,"pctOver4":0,"max":1},{"id":"birdhouse","state":"focused","meanAbsDiff":0.046,"pctOver4":0,"max":1},{"id":"mason_jar","state":"focused","meanAbsDiff":0.036,"pctOver4":0,"max":1},{"id":"cardboard_box","state":"focused","meanAbsDiff":0.031,"pctOver4":0,"max":1}]
+PASS  web render == hand-wired native-shader reference (mean abs diff < 1.5/255, <2% of pixels off by >4)  dollhouse: mean 0.057, >4: 0%, max 1; birdhouse: mean 0.046, >4: 0%, max 1; mason_jar: mean 0.036, >4: 0%, max 1; cardboard_box: mean 0.031, >4: 0%, max 1
+PASS  B&W look gives a grayscale picture  max channel spread 0
+PASS  look presets/grain render  std 51.8
+PASS  adaptive quality: steps high -> balanced -> low on sustained misses  {"afterSlow":{"tier":"balanced","steps":["balanced:misses"]},"afterMoreSlow":{"tier":"low","steps":["balanced:misses","low:misses"]}}
+PASS  adaptive quality: low tier caps the draw rate at 30 fps  60 of 120 ticks drawn at 60 Hz input
+PASS  adaptive quality: steps back up when there is headroom (up to the user ceiling)  {"tier":"high","steps":["balanced:misses","low:misses","balanced:headroom","high:headroom"]}
+PASS  no console errors / page errors
+PASS  no off-origin requests  246 requests, off-origin: 0
+
+ALL PASSED: 33/33

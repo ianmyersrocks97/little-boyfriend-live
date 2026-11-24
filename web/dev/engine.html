@@ -106,7 +106,7 @@ $('preset').onchange = () => { look(); r.setLook({grain: Number($('grain').value
 $('intensity').oninput = look; $('bw').onchange = look;
 $('grain').oninput = () => r.setLook({grain: Number($('grain').value)});
 $('bypass').onchange = e => r.setBypass(e.target.checked);
-$('tempo').onchange = e => { if (e.target.value) r.setTempo(e.target.value); else { r.tempoMode = null; r.needsRender = true; } };
+$('tempo').onchange = e => { r.setTempo(e.target.value || null) };
 $('anticipate').onchange = e => r.setAnticipation(e.target.checked);
 const pose = () => r.setPose($('poseOn').checked ? {yaw: Number($('yaw').value) * Math.PI / 180, pitch: Number($('pitch').value) * Math.PI / 180, roll: 0} : null);
 for (const id of ['yaw', 'pitch', 'poseOn']) $(id).addEventListener('input', pose);
