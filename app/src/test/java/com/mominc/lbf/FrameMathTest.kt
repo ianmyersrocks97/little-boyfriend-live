@@ -50,12 +50,45 @@ class FrameMathTest {
     val fs = 0.6f
     assertEquals(0f, FrameMath.progress(1f, fs), 1e-6f)
     assertEquals(1f, FrameMath.progress(fs, fs), 1e-6f)
-    assertEquals(1.08f, FrameMath.sceneZoom(1f, fs), 1e-6f)
-    assertEquals(1.0f, FrameMath.sceneZoom(fs, fs), 1e-6f)
-    assertEquals(1.04f, FrameMath.sceneZoom(0.8f, fs), 1e-5f)
-    assertEquals(1.08f, FrameMath.sceneZoom(5f, fs), 1e-6f)       // clamped
-    assertEquals(1.0f, FrameMath.sceneZoom(0.1f, fs), 1e-6f)
-    assertEquals(1.0f, FrameMath.sceneZoom(1f, 1f), 1e-6f)        // degenerate final scale
+  }
+
+  @Test fun zoomOutCurve() {
+    val fs = 0.6f; val ms = 1.7f
+    assertEquals(ms, FrameMath.revealZoom(1f, fs, ms), 1e-5f)
+    assertEquals(1f, FrameMath.revealZoom(fs, fs, ms), 1e-6f)
+    assertEquals(ms, FrameMath.revealZoom(5f, fs, ms), 1e-5f)          // clamped
+    assertEquals(1f, FrameMath.revealZoom(0.1f, fs, ms), 1e-6f)
+    assertEquals(1f, FrameMath.revealZoom(1f, 1f, ms), 1e-6f)          // degenerate final scale
+    assertEquals(1f, FrameMath.revealZoom(1f, fs, 1f), 1e-6f)
+    var prev = Float.MAX_VALUE
+    for (i in 0..40) { val m = FrameMath.revealZoom(1f - i * (1f - fs) / 40f, fs, ms); assertTrue(m <= prev + 1e-6f); prev = m }
+  }
+
+  @Test fun zoomCentreRunsFromApertureToScreenCentre() {
+    assertEquals(0.5f, FrameMath.zoomCentre(1f, 1.7f, 0.43f), 1e-6f)
+    assertEquals(0.43f, FrameMath.zoomCentre(1.7f, 1.7f, 0.43f), 1e-6f)
+    assertEquals(0.5f, FrameMath.zoomCentre(1f, 1f, 0.43f), 1e-6f)     // degenerate mStart
+  }
+
+  @Test fun apertureCoversScreenAtStartForEveryFrame() {
+    // cx, cy, rx, ry, u0, u1 from assets/frames/*/layout.json
+    val L = listOf(
+      floatArrayOf(0.48937f, 0.50141f, 0.35866f, 0.33709f, 0.09248f, 0.90752f),
+      floatArrayOf(0.5f, 0.55568f, 0.43199f, 0.3068f, 0.11547f, 0.88453f),
+      floatArrayOf(0.4915f, 0.54155f, 0.39798f, 0.38703f, 0.1057f, 0.8943f),
+      floatArrayOf(0.49734f, 0.54608f, 0.48778f, 0.37845f, 0.10398f, 0.89602f))
+    for (l in L) {
+      val fvx = l[5] - l[4]; val fvy = 1f / FrameMath.OVERSCAN
+      val ms = FrameMath.revealZoomStart(l[2], l[3], fvx, fvy)
+      assertTrue(ms in 1f..3f)
+      val ox = 0.5f + (l[0] - (l[4] + l[5]) / 2) / fvx; val oy = 0.5f + (l[1] - 0.5f) / fvy
+      val cx = FrameMath.zoomCentre(ms, ms, ox); val cy = FrameMath.zoomCentre(ms, ms, oy)
+      for (sx in listOf(0f, 1f)) for (sy in listOf(0f, 1f)) {
+        val px = cx + (sx - 0.5f) / ms; val py = cy + (sy - 0.5f) / ms
+        val ad = maxOf(Math.abs((px - ox) * fvx / l[2]), Math.abs((py - oy) * fvy / l[3]))
+        assertTrue("corner $sx,$sy ad=$ad", ad < 1.0)
+      }
+    }
   }
 
   @Test fun smoothingConvergesAndNeverOvershoots() {

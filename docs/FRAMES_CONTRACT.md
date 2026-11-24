@@ -29,4 +29,4 @@ Real sizes (differ from the handoff text): 7324/7332/7338 = 941x1672, 7328 = 941
 - `fg = mix(sharp, blurred, b)` with premultiplied samples; `b = mix(edgeBlur, outerBlur, smoothstep(1.0, 1.8, apertureDist))`,
   `apertureDist = length((fu - c) / r)`. Recolour (hue shift, sat mul, lightness, strength) applied by mask R to sharp and mask G to blurred, before mixing.
 - `out = fg.rgb + scene.rgb * (1 - fg.a)` where `scene` = the existing frosted/zoomed live composite. The frame is NEVER hit by the startup/hold defocus.
-- Startup in frame mode: scene-only zoom 1.08 → 1.0 + existing defocus fade, driven by the same RevealMath progress. Frame visible as soon as its textures are up.
+- Startup in frame mode: photo AND frame zoom out together, rigidly, like the original drawn reveal (log-lerp of `RevealMath` progress). Start: magnified by `mStart` (aperture ellipse covers the whole screen, ~1.05x margin, clamped 1..3) about the aperture centre; end (FOCUSED): m = 1 about the screen centre = the neutral framing (saved photos unchanged). Both passes sample `p = Cz + (o - 0.5)/m`; `FrameMath.revealZoomStart/revealZoom/zoomCentre`. Plus the existing defocus fade.
