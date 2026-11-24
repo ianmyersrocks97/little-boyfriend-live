@@ -9,7 +9,7 @@ const SECTOR=10,MAX_IMGS=48,THUMB=256;
 const $=id=>document.getElementById(id);
 const node=(tag,cls,text)=>{const el=document.createElement(tag);if(cls)el.className=cls;if(text!=null)el.textContent=text;return el;};
 const svg=(tag,attrs)=>{const el=document.createElementNS('http://www.w3.org/2000/svg',tag);for(const k in attrs)el.setAttribute(k,String(attrs[k]));return el;};
-const bridge=()=>window.LBF||{open(){},back(){}};
+const bridge=()=>window.LBF||(window.parent!==window&&window.parent.LBF)||{open(){},back(){}}; // WEB: bridge may live in the host page
 const shell=$('shell'),viewport=$('viewport'),route=$('route'),canvas=$('scene');
 const reduced=matchMedia('(prefers-reduced-motion: reduce)');
 const scene=mountLevelMapScene(canvas,{ship:'supportive',reducedMotion:reduced.matches,onScore:()=>{}});
@@ -17,9 +17,15 @@ const scene=mountLevelMapScene(canvas,{ship:'supportive',reducedMotion:reduced.m
 // ---- lazy thumbnails: at most MAX_IMGS imgs carry a src at once
 const loaded=new Set(),near=new Set(),far=new Set();
 let jump=0;
-const drop=p=>{p.firstChild.removeAttribute('src');loaded.delete(p);};
+const drop=p=>{p.firstChild.removeAttribute('src');loaded.delete(p);bridge().release?.(Number(p.dataset.slot));};
+// WEB: host bridge may supply thumb(slot,size)->objectURL (sync or Promise) and release(slot); native serves /thumb/<slot>
+function setThumb(p){
+ const b=bridge(),slot=Number(p.dataset.slot);
+ if(!b.thumb){p.firstChild.src=`/thumb/${slot}?s=${THUMB}`;return;}
+ Promise.resolve(b.thumb(slot,THUMB)).then(u=>{if(loaded.has(p)&&u)p.firstChild.src=u;else b.release?.(slot);}).catch(()=>{});
+}
 function sync(){
- if(!jump)for(const p of near)if(!loaded.has(p)){p.firstChild.src=`/thumb/${p.dataset.slot}?s=${THUMB}`;loaded.add(p);}
+ if(!jump)for(const p of near)if(!loaded.has(p)){loaded.add(p);setThumb(p);}
  for(const p of [...loaded])if(!far.has(p)&&!near.has(p))drop(p);
  if(loaded.size>MAX_IMGS){
   const mid=viewport.scrollTop+viewport.clientHeight/2,y=p=>p.offsetTop+p.offsetParent.offsetTop;
@@ -81,8 +87,8 @@ function buildMap(cat){
  if(empty)scene.stop();else if(started&&!document.hidden)scene.start();
 }
 async function load(){
- const r=await fetch('/catalog.json',{cache:'no-store'});
- buildMap(await r.json());
+ const b=bridge();
+ buildMap(b.catalog?await b.catalog():await(await fetch('/catalog.json',{cache:'no-store'})).json());
 }
 
 // ---- flight (behaviour unchanged from the XP page)

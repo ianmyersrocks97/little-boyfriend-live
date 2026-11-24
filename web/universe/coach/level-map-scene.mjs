@@ -40,7 +40,7 @@ export function mountLevelMapScene(canvas,{ship='supportive',reducedMotion=false
  let warp=0;const streaks=Array.from({length:42},(_,i)=>({x:((i*53+11)%97)/97,y:((i*71+5)%89)/89,l:.4+(i*37%10)/10}));
  const lasers=[];const blasts=[];
  // Kenney Space Shooter Remastered, CC0: https://kenney.nl/assets/space-shooter-remastered
- const meteors=['/pod/worlds/kenney-meteor-grey-tiny1.png','/pod/worlds/kenney-meteor-brown-tiny1.png'].map(src=>{const img=new Image();img.src=src;img.onload=()=>{if(!running)draw();};return img;});
+ const meteors=['grey','brown'].map(c=>new URL(`../pod/worlds/kenney-meteor-${c}-tiny1.png`,import.meta.url).href).map(src=>{const img=new Image();img.src=src;img.onload=()=>{if(!running)draw();};return img;});
  const resize=()=>{const rect=canvas.getBoundingClientRect(),dpr=Math.min(devicePixelRatio||1,2);w=Math.max(1,rect.width);h=Math.max(1,rect.height);canvas.width=Math.round(w*dpr);canvas.height=Math.round(h*dpr);ctx.setTransform(dpr,0,0,dpr,0,0);draw();};
  function draw(){ctx.clearRect(0,0,w,h);const now=time;
   for(let index=0;index<asteroids.length;index++){const a=asteroids[index];if(a.hit>0)continue;const px=a.x*w,py=a.y*h,img=meteors[index%meteors.length];if(a.poly){rock(ctx,px,py,a.r,a.rot+a.vr*now/1000,a.verts,.9);continue;}if(img.complete&&img.naturalWidth){ctx.drawImage(img,px-a.r,py-a.r,a.r*2,a.r*2);}else{ctx.fillStyle='#aabcca';ctx.fillRect(px-a.r,py-a.r,a.r*2,a.r*2);}}
