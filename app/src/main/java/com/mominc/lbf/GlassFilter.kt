@@ -99,6 +99,7 @@ class GlassFilter : BaseFilterRender() {
   private val frameTex = IntArray(3)
   private var frameId: String? = null
   private var frameLayout: FrameLayout? = null
+  private var zM = 1f; private var zCx = 0.5f; private var zCy = 0.5f
   private var sceneIsFrame = false
   private var shiftX = 0f
   private var shiftY = 0f
@@ -184,13 +185,22 @@ class GlassFilter : BaseFilterRender() {
       val ty = if (pz != null) FrameMath.shift((pz.pitch / safe).coerceIn(-1.5f, 1.5f), FrameMath.reserve(0.5f, vh), moveStrength, FrameMath.SIGN_Y) else 0f
       shiftX = FrameMath.smooth(shiftX, tx, dt, PARALLAX_TAU); shiftY = FrameMath.smooth(shiftY, ty, dt, PARALLAX_TAU)
     }
+    // frame zoom-out: photo + frame pull back together from the aperture centre (see FrameMath.revealZoom)
+    zM = 1f; zCx = 0.5f; zCy = 0.5f
+    if (frameMode && fl != null) {
+      val fvx = fl.u1 - fl.u0; val fvy = 1f / FrameMath.OVERSCAN
+      val ms = FrameMath.revealZoomStart(fl.rx, fl.ry, fvx, fvy)
+      zM = FrameMath.revealZoom(o.scale, fScale, ms)
+      zCx = FrameMath.zoomCentre(zM, ms, 0.5f + (fl.cx - (fl.u0 + fl.u1) / 2) / fvx)
+      zCy = FrameMath.zoomCentre(zM, ms, 0.5f + (fl.cy - 0.5f) / fvy)
+    }
     if (trial) {
       // trial composite: the full scene visible, through the real shader path, before any reveal may start
       while (glGetError() != GL_NO_ERROR) { }
-      if (frameMode) composePass(fScale, true, fScale) else composePass(1f / sceneScale, true)
+      if (frameMode) composePass(fScale, true, fScale, 1f, 0.5f, 0.5f) else composePass(1f / sceneScale, true)
       if (glGetError() == GL_NO_ERROR) compositeRev = sceneRev else failedRev = sceneRev
     }
-    if (frameMode) composePass(o.scale, sceneOk, fScale) else composePass(o.scale, sceneOk)
+    if (frameMode) composePass(o.scale, sceneOk, fScale, zM, zCx, zCy) else composePass(o.scale, sceneOk)
 
     // --- frosted blur from cached downsampled levels (skipped when sharp)
     val f = if (o.defocus < 0.003f) 0f else o.defocus * levels
@@ -217,6 +227,8 @@ class GlassFilter : BaseFilterRender() {
         glUniform2f(p.u("uFc"), (fl.u0 + fl.u1) / 2, 0.5f)
         glUniform2f(p.u("uFv"), fl.u1 - fl.u0, 1f / FrameMath.OVERSCAN)
         glUniform2f(p.u("uFsh"), shiftX, shiftY)
+        glUniform2f(p.u("uZc"), zCx, zCy)
+        glUniform1f(p.u("uZ"), zM)
         glUniform4f(p.u("uAp"), fl.cx, fl.cy, fl.rx, fl.ry)
         val on = if (frameBlurOn) 1f else 0f
         glUniform2f(p.u("uBl"), frameOuterBlur.coerceIn(0f, 1f) * on, frameEdgeBlur.coerceIn(0f, 1f) * on)
@@ -317,10 +329,10 @@ class GlassFilter : BaseFilterRender() {
   }
 
   /** Scene + live composite with refraction, into the full-size [cf] FBO. */
-  private fun composePass(scale: Float, hasScene: Boolean, frameFinalScale: Float = 0f) {
+  private fun composePass(scale: Float, hasScene: Boolean, frameFinalScale: Float = 0f, fzm: Float = 1f, fzx: Float = 0.5f, fzy: Float = 0.5f) {
     val frame = frameFinalScale > 0f
     val s = if (hasScene && !frame) sceneScale else 0.60f
-    val z = if (frame) FrameMath.sceneZoom(scale, frameFinalScale) else scale / s
+    val z = if (frame) fzm else scale / s
     val zStart = 1f / s
     val k = ((z - 1f) / (zStart - 1f)).coerceIn(0f, 1f)
     val cy = SceneGeometry.centerY(s)
@@ -331,7 +343,7 @@ class GlassFilter : BaseFilterRender() {
       glUniform1f(p.u("uFrame"), if (frame) 1f else 0f)
       if (hasScene && !frame) bindTex(p, "uScene", 1, sceneTex)
       glUniform2f(p.u("uC"), SceneGeometry.CX, cy)
-      glUniform2f(p.u("uCz"), 0.5f, cy + (0.5f - cy) * k)
+      glUniform2f(p.u("uCz"), if (frame) fzx else 0.5f, if (frame) fzy else cy + (0.5f - cy) * k)
       glUniform1f(p.u("uS"), s)
       glUniform1f(p.u("uZ"), z)
       glUniform1f(p.u("uAspect"), aspect)
@@ -446,8 +458,8 @@ void main() {
   vec2 da = d * vec2(uAspect, 1.0);
   float f = 1.0 + uK * (dot(da, da) - uR2Max);      // <= 1 everywhere: pulls samples inward, never out of the picture
   vec2 op = 0.5 + d * f;
-  if (uFrame > 0.5) {                                // photo-frame mode: live fills the window; scene-only zoom about the centre
-    vec2 fl = 0.5 + (op - 0.5) / uZ;
+  if (uFrame > 0.5) {                                // photo-frame mode: live fills the window; rigid zoom-out about uCz (shared with the frame lookup in FINAL_FRAG)
+    vec2 fl = uCz + (op - 0.5) / uZ;
     gl_FragColor = vec4(texture2D(uLive, vec2(fl.x, 1.0 - fl.y)).rgb, 1.0);
     return;
   }
@@ -471,7 +483,8 @@ precision highp float;
 uniform sampler2D s0; uniform sampler2D s1; uniform sampler2D s2; uniform sampler2D s3; uniform sampler2D s4;
 uniform sampler2D fS; uniform sampler2D fB; uniform sampler2D fM;
 uniform float uF, uD, uAspect, uFr;
-uniform vec2 uFc, uFv, uFsh, uBl;
+uniform vec2 uFc, uFv, uFsh, uBl, uZc;
+uniform float uZ;
 uniform vec4 uAp, uTint;
 varying vec2 v;
 vec3 rgb2hsv(vec3 c) {
@@ -509,7 +522,7 @@ void main() {
   c *= 1.0 - 0.14 * smoothstep(0.30, 0.62, length(da));            // gentle vignette (scene only)
   if (uFr > 0.5) {
     // frame: top-down uv with neutral view + parallax shift (bitmap rows are top-down, so no v flip here)
-    vec2 fu = uFc + (o - 0.5) * uFv + uFsh;
+    vec2 fu = uFc + (uZc + (o - 0.5) / uZ - 0.5) * uFv + uFsh;
     float ad = length((fu - uAp.xy) / uAp.zw);
     float b = mix(uBl.y, uBl.x, smoothstep(1.0, 1.8, ad));
     vec3 mk = texture2D(fM, fu).rgb;

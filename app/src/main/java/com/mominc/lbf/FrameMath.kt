@@ -1,15 +1,15 @@
 package com.mominc.lbf
 
 import kotlin.math.exp
+import kotlin.math.ln
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.sqrt
 import kotlin.math.tanh
 
 /** Pure photo-frame math (no GL / Android) so it can be unit tested. See docs/FRAMES_CONTRACT.md. */
 object FrameMath {
   const val OVERSCAN = 1.04f
-  /** Scene-only zoom at the start of the reveal (settles to 1.0). */
-  const val ZOOM_START = 1.08f
   /** Phone tilted right (yaw +) reveals more of the frame's RIGHT side: the frame viewport moves right in frame uv. Single knob. */
   const val SIGN_X = 1f
   /** Pitch + = aimed up reveals more of the frame's TOP; frame uv is top-down so that is a negative shift. Single knob. */
@@ -39,8 +39,25 @@ object FrameMath {
     return 1f - ((scale - finalScale) / span).coerceIn(0f, 1f)
   }
 
-  /** z = mix(1.08, 1.0, progress). */
-  fun sceneZoom(scale: Float, finalScale: Float): Float = ZOOM_START + (1f - ZOOM_START) * progress(scale, finalScale)
+  /** Magnification at reveal start so the aperture ellipse (half-extents rx,ry in frame uv; fvx,fvy = frame view size) covers the whole screen, with 5% margin. */
+  fun revealZoomStart(rx: Float, ry: Float, fvx: Float, fvy: Float): Float {
+    val ex = rx / fvx; val ey = ry / fvy
+    if (ex <= 0f || ey <= 0f) return 1f
+    return (1.05f * 0.5f * sqrt(1f / (ex * ex) + 1f / (ey * ey))).coerceIn(1f, 3f)
+  }
+
+  /** Zoom-out magnification: same log-lerp + smoothstep curve as the original reveal (RevealMath.scale). mStart at scale 1, 1 at [finalScale]. */
+  fun revealZoom(scale: Float, finalScale: Float, mStart: Float): Float {
+    if (finalScale >= 0.999f || finalScale <= 0f || mStart <= 1f) return 1f
+    val e = (ln(scale.coerceIn(1e-4f, 1f)) / ln(finalScale)).coerceIn(0f, 1f)
+    return exp((1f - e) * ln(mStart))
+  }
+
+  /** Zoom centre on one axis (output space, top-down): screen centre at m = 1, aperture centre [oAp] at [mStart]. */
+  fun zoomCentre(m: Float, mStart: Float, oAp: Float): Float {
+    val t = if (mStart - 1f < 1e-4f) 0f else ((m - 1f) / (mStart - 1f)).coerceIn(0f, 1f)
+    return 0.5f + (oAp - 0.5f) * t
+  }
 
   /** One-pole smoothing step. */
   fun smooth(cur: Float, target: Float, dtSec: Float, tauSec: Float): Float =
