@@ -91,4 +91,11 @@ class MaterialTest {
     assertTrue(g.tick(false, true, true))
     assertEquals(0L, g.poseAccepted); assertEquals(1L, g.executions); assertEquals(0L, g.cacheReuse); assertEquals(1L, g.switches)
   }
+
+  @Test fun highpOverrideDowngradedWhenUnsupported() {
+    val pass = "precision highp float;" + '\n' + "void main(){}"
+    assertTrue(MaterialShaderSource.fragment("", pass, true).contains("precision highp float;"))
+    val lo = MaterialShaderSource.fragment("", pass, false)
+    assertFalse(lo.contains("highp")); assertTrue(lo.contains("precision mediump float;" + '\n' + "void main"))
+  }
 }

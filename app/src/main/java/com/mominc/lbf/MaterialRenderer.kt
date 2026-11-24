@@ -33,9 +33,12 @@ class MaterialRenderer(private val assets: AssetManager) {
   fun load(m: Material, dir: String) {
     unload()
     try {
+      val r = IntArray(2); val pr = IntArray(1)
+      glGetShaderPrecisionFormat(GL_FRAGMENT_SHADER, GL_HIGH_FLOAT, r, 0, pr, 0)
+      val highp = r[0] != 0 || r[1] != 0
       val common = runCatching { text("$dir/common.glsl") }.getOrDefault("")
       val ps = ArrayList<Pass>()
-      for (p in m.passes) ps.add(Pass(program(MaterialShaderSource.fragment(common, text("$dir/${p.frag}")), p.frag), p.scale))
+      for (p in m.passes) ps.add(Pass(program(MaterialShaderSource.fragment(common, text("$dir/${p.frag}"), highp), p.frag), p.scale))
       passes = ps
       texIds = IntArray(m.textures.size) { texture("$dir/${m.textures[it]}") }
       material = m

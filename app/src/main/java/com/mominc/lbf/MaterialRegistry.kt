@@ -73,7 +73,9 @@ class MaterialRegistry(val materials: List<Material>) {
 object MaterialShaderSource {
   const val VERT = "attribute vec2 aPos;\nvarying vec2 vUv;\nvoid main(){ vUv = aPos*0.5+0.5; gl_Position = vec4(aPos,0.,1.); }\n"
   const val PRECISION = "precision mediump float;\n"
-  fun fragment(common: String, pass: String) = PRECISION + common + "\n" + pass
+  /** [highp] = fragment highp supported; passes opening with `precision highp float;` are downgraded to mediump otherwise (contract fallback). */
+  fun fragment(common: String, pass: String, highp: Boolean = true) =
+    PRECISION + common + '\n' + if (highp) pass else pass.replace("precision highp float;", "precision mediump float;")
 }
 
 /**
