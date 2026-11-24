@@ -55,6 +55,10 @@ class GalleryOverlay(
   private val viewer = FrameLayout(act)
   private var viewing: AlbumRepository.Item? = null
   private var pendingDelete: AlbumRepository.Item? = null
+  /** True while the viewer is shown for one item without the grid (Memory Universe). */
+  private var single = false
+  /** Single-item viewer closed; deleted = the item was removed. */
+  var onSingleClosed: ((deleted: Boolean) -> Unit)? = null
 
   private val adapter = object : BaseAdapter() {
     override fun getCount() = items.size
@@ -114,6 +118,8 @@ class GalleryOverlay(
   /** Host hook (e.g. register/unregister a back callback). */
   var onVisibility: ((Boolean) -> Unit)? = null
   fun show() { visibility = View.VISIBLE; bringToFront(); reload(); onVisibility?.invoke(true) }
+  /** Show the photo/video viewer for one item, without the grid or an album reload. */
+  fun showSingle(item: AlbumRepository.Item) { single = true; visibility = View.VISIBLE; bringToFront(); open(item); onVisibility?.invoke(true) }
   fun hide() { closeViewer(); visibility = View.GONE; onVisibility?.invoke(false) }
   val isOpen get() = visibility == View.VISIBLE
   /** Host back handling: true = consumed. */
@@ -173,10 +179,13 @@ class GalleryOverlay(
     viewer.visibility = View.VISIBLE
   }
 
-  private fun closeViewer() {
+  private fun closeViewer(deleted: Boolean = false) {
     (viewer.getChildAt(0) as? VideoView)?.stopPlayback()
     viewer.removeAllViews(); viewer.visibility = View.GONE; viewing = null
+    if (single) { single = false; visibility = View.GONE; onVisibility?.invoke(false); onSingleClosed?.invoke(deleted) }
   }
+
+  private fun afterDelete() { val wasSingle = single; closeViewer(true); if (!wasSingle) reload() }
 
   private fun share(it: AlbumRepository.Item) {
     val send = Intent(Intent.ACTION_SEND).apply {
@@ -195,7 +204,7 @@ class GalleryOverlay(
     io.execute {
       try {
         val ok = repo.delete(it)
-        main.post { if (ok) { closeViewer(); reload() } else toast("Couldn't delete") }
+        main.post { if (ok) afterDelete() else toast("Couldn't delete") }
       } catch (e: SecurityException) {
         // Not ours any more (e.g. after reinstall): let the system ask the user.
         main.post {
@@ -219,7 +228,7 @@ class GalleryOverlay(
     val it = pendingDelete ?: return; pendingDelete = null
     if (resultCode == Activity.RESULT_OK) {
       // API 29 recoverable action grants write access (delete must be re-issued); on 30+ the request already deleted it.
-      io.execute { runCatching { repo.delete(it) }; main.post { closeViewer(); reload() } }
+      io.execute { runCatching { repo.delete(it) }; main.post { afterDelete() } }
     }
   }
 

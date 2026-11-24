@@ -96,6 +96,7 @@ class MainActivity : Activity(), ConnectChecker {
   private val export by lazy { PlaybackExportWorker(this, repo) }
   private var photo: PhotoCaptureController? = null
   private lateinit var gallery: GalleryOverlay
+  private lateinit var universe: MemoryUniverseOverlay
   private lateinit var speedBtn: Button
   private var stream: GenericStream? = null
   private lateinit var surface: SurfaceView
@@ -140,6 +141,7 @@ class MainActivity : Activity(), ConnectChecker {
   private var clean = false
   private var backCb: Any? = null
   private var galBack: Any? = null
+  private var uniBack: Any? = null
 
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
@@ -268,7 +270,9 @@ class MainActivity : Activity(), ConnectChecker {
   private fun openGallery() {
     val s = stream
     if (s != null && (s.isRecording || s.isStreaming || net == Net.RECONNECTING)) return toast("Gallery opens after you stop recording/streaming")
-    gallery.show()
+    android.app.AlertDialog.Builder(this).setTitle("Gallery")
+      .setItems(arrayOf("Album", "Memory Universe")) { _, which -> if (which == 0) gallery.show() else universe.show() }
+      .show()
   }
 
   private fun cycleSpeed() {
@@ -463,6 +467,17 @@ class MainActivity : Activity(), ConnectChecker {
           val cb = OnBackInvokedCallback { gallery.onBack() }
           onBackInvokedDispatcher.registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT + 1, cb); galBack = cb
         } else if (!open) (galBack as? OnBackInvokedCallback)?.let { onBackInvokedDispatcher.unregisterOnBackInvokedCallback(it); galBack = null }
+      }
+    }
+    universe = MemoryUniverseOverlay(this, repo) { item -> universe.pauseWeb(); gallery.showSingle(item) }
+    root.addView(universe, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
+    gallery.onSingleClosed = { deleted -> universe.resumeWeb(deleted) }
+    universe.onVisibility = { open ->
+      if (Build.VERSION.SDK_INT >= 33) {
+        if (open && uniBack == null) {
+          val cb = OnBackInvokedCallback { universe.onBack() }
+          onBackInvokedDispatcher.registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT + 1, cb); uniBack = cb
+        } else if (!open) (uniBack as? OnBackInvokedCallback)?.let { onBackInvokedDispatcher.unregisterOnBackInvokedCallback(it); uniBack = null }
       }
     }
     chrome = listOf(status, bottom)
@@ -761,7 +776,7 @@ class MainActivity : Activity(), ConnectChecker {
   }
 
   @Deprecated("pre-33 back handling")
-  override fun onBackPressed() { if (::gallery.isInitialized && gallery.onBack()) return; if (::sheet.isInitialized && sheet.visibility == View.VISIBLE) { setSheet(false); return }; if (clean) setClean(false) else @Suppress("DEPRECATION") super.onBackPressed() }
+  override fun onBackPressed() { if (::gallery.isInitialized && gallery.onBack()) return; if (::universe.isInitialized && universe.onBack()) return; if (::sheet.isInitialized && sheet.visibility == View.VISIBLE) { setSheet(false); return }; if (clean) setClean(false) else @Suppress("DEPRECATION") super.onBackPressed() }
 
   private fun onThermal(s: Int) {
     thermal = s
@@ -797,6 +812,7 @@ class MainActivity : Activity(), ConnectChecker {
   override fun onPause() {
     super.onPause()
     frameUi.setAnimating(false)
+    if (::universe.isInitialized) universe.pauseWeb()
     vf.stop()
     // MVP: visible-activity only. Never keep capturing in the background.
     stream?.let { if (it.isRecording) toggleRecord() }
@@ -806,6 +822,7 @@ class MainActivity : Activity(), ConnectChecker {
   override fun onResume() {
     super.onResume()
     vf.start()
+    if (::universe.isInitialized && !gallery.isOpen) universe.resumeWeb(false)
     if (::frameUi.isInitialized) frameUi.setAnimating(true)
   }
 

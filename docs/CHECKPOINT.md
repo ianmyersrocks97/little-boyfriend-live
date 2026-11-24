@@ -1,3 +1,27 @@
+# CHECKPOINT - 2026-11-24 (v0.8.0, branch w/memory-universe)
+
+**Contract:** docs/MEMORY_UNIVERSE.md (followed as written). APK dist/LittleBoyfriendLIVE-0.8.0-debug.apk (versionCode 8, dist git-ignored). Unit tests 89/89 (6 new: UniverseSlots + catalog JSON). Not pushed.
+
+## What exists
+- Rail Gallery -> chooser (Album | Memory Universe), same recording/streaming guard. Album path unchanged.
+- MemoryUniverseOverlay: plain WebView, serves only https://lbf.universe/ from shouldInterceptRequest (assets/universe, /catalog.json, /thumb/<slot>?s=), everything else 404, shouldOverrideUrlLoading true, file/content access off, DOM storage off, no cache. One @JavascriptInterface `LBF` with open(slot)/back(). Thumbs via loadThumbnail on a 2-thread pool, cancelled on hide/pause. No URI/name/path logged or sent.
+- UniverseSlots (pure): _ID -> slot, prefs `lbf_universe`; new ids max+1 oldest first; deleted slots stay reserved; rename-stable. Catalog JSON hand-built (no new deps), maxSlot included so layout never reflows.
+- Web: vendored XP flight (byte-identical, PROVENANCE.md) + glue universe.mjs/css/html. Sector = 10 slots on chapterConstellation, oldest top, newest bottom, start at bottom. Press-hold flight, ship, lasers, asteroids, warp hyperjump (Home/Oldest) unchanged; tap (<250 ms, <12 px) on a panel = LBF.open. At most 48 imgs with src (IntersectionObserver 1 screen load / 2 screens drop). Empty state per contract. No ambient video (Gate E not built).
+- GalleryOverlay.showSingle(item) reuses the viewer (no grid); delete -> universe reloads catalog. Back: viewer -> universe -> camera. Activity onPause pauses the WebView.
+- AlbumRepository.Item gained w/h/durMs (defaults, old callers compile).
+
+## Evidence
+tools/universe-harness/run.mjs (Playwright, 412x915, 10/100/1000 items): flight moves scrollTop, tap -> open(slot), hold opens nothing, <=21 imgs with src, 0 requests off origin, 60 fps / longest frame 17 ms (headless Chromium, software GL: NOT a phone number). Screenshots + results.json in docs/evidence/universe/.
+
+## Not verified (no device)
+Real WebView: shouldInterceptRequest for module scripts/CSP, visibilitychange on WebView.onPause, loadThumbnail speed, touch flight feel, back gesture stack, viewer-over-universe on a Pixel, Chrome-vs-WebView frame rate on 100+ sectors. Video w/h for rotated clips may be unrotated (panel letterboxes, no crash).
+
+## Next
+Install on Pixel; if module loading is blocked, check WebView version / mime. Then Gate E ambient video spike, Gate D2 detail tier.
+
+---
+(previous checkpoint)
+
 # CHECKPOINT - 2026-11-24 (v0.4.0, branch w/viewfinder-v2, Gate B viewfinder + Gate C)
 
 **Commits:** 1c271ea frame+rail+panel, 9ced977 coordinator+tests, da21b1b glass/scene/stability/wiring, e0b93ad version. APK dist/LittleBoyfriendLIVE-0.4.0-debug.apk (versionCode 4, dist is git-ignored). Unit tests 54/54.

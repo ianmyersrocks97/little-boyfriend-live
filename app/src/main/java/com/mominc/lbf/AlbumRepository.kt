@@ -44,7 +44,7 @@ class AlbumRepository(context: Context) {
   private val prefs = ctx.getSharedPreferences("lbf_album", Context.MODE_PRIVATE)
   private val lock = Any()
 
-  data class Item(val id: Long, val uri: Uri, val video: Boolean, val name: String, val addedS: Long, val path: String)
+  data class Item(val id: Long, val uri: Uri, val video: Boolean, val name: String, val addedS: Long, val path: String, val w: Int = 0, val h: Int = 0, val durMs: Long = 0)
 
   val albumName: String get() = prefs.getString("name", AlbumNames.DEFAULT)!!
   val renamePending: Boolean get() = prefs.contains("journal")
@@ -66,11 +66,13 @@ class AlbumRepository(context: Context) {
 
   private fun query(col: Uri, video: Boolean, dirs: List<String>, out: MutableList<Item>) {
     val sel = dirs.joinToString(" OR ") { "${MediaStore.MediaColumns.RELATIVE_PATH} = ?" }
-    cr.query(col, arrayOf(MediaStore.MediaColumns._ID, MediaStore.MediaColumns.DISPLAY_NAME, MediaStore.MediaColumns.DATE_ADDED, MediaStore.MediaColumns.RELATIVE_PATH),
-      sel, dirs.toTypedArray(), null)?.use { c ->
+    val cols = arrayOf(MediaStore.MediaColumns._ID, MediaStore.MediaColumns.DISPLAY_NAME, MediaStore.MediaColumns.DATE_ADDED, MediaStore.MediaColumns.RELATIVE_PATH,
+      MediaStore.MediaColumns.WIDTH, MediaStore.MediaColumns.HEIGHT) + if (video) arrayOf(MediaStore.MediaColumns.DURATION) else emptyArray()
+    cr.query(col, cols, sel, dirs.toTypedArray(), null)?.use { c ->
       while (c.moveToNext()) {
         val id = c.getLong(0)
-        out += Item(id, ContentUris.withAppendedId(col, id), video, c.getString(1) ?: "?", c.getLong(2), c.getString(3) ?: "")
+        out += Item(id, ContentUris.withAppendedId(col, id), video, c.getString(1) ?: "?", c.getLong(2), c.getString(3) ?: "",
+          c.getInt(4), c.getInt(5), if (video) c.getLong(6) else 0L)
       }
     }
   }
