@@ -1,0 +1,142 @@
+package com.mominc.lbf
+
+import android.content.res.AssetManager
+import android.graphics.BitmapFactory
+import android.opengl.GLES20.*
+import android.opengl.GLUtils
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+
+/**
+ * Runs one material's pass chain (docs/MATERIALS_CONTRACT.md). GL-THREAD ONLY (all calls come from MiniatureFilter.draw / init / release).
+ * Shaders compile once per material; per-pass FBOs are allocated on first use / size change, never per frame.
+ * Any compile / link / FBO failure throws [MaterialException]; the caller disables the material and falls back to Original.
+ */
+class MaterialRenderer(private val assets: AssetManager) {
+  class MaterialException(msg: String) : Exception(msg)
+
+  private class Pass(val prog: Int, val scale: Float) {
+    val loc = HashMap<String, Int>()
+    fun u(n: String) = loc.getOrPut(n) { glGetUniformLocation(prog, n) }
+    var fbo = 0; var tex = 0; var w = 0; var h = 0
+  }
+
+  private var material: Material? = null
+  private var passes: List<Pass> = emptyList()
+  private var texIds = IntArray(0)
+  private var srcW = 0; private var srcH = 0
+  private val quad = ByteBuffer.allocateDirect(8 * 4).order(ByteOrder.nativeOrder()).asFloatBuffer().apply { put(floatArrayOf(-1f, -1f, 1f, -1f, -1f, 1f, 1f, 1f)).position(0) }
+
+  val activeId get() = material?.id ?: MaterialRegistry.ORIGINAL
+
+  /** Compile everything for [m]; throws on any failure and leaves the renderer on Original. */
+  fun load(m: Material, dir: String) {
+    unload()
+    try {
+      val common = runCatching { text("$dir/common.glsl") }.getOrDefault("")
+      val ps = ArrayList<Pass>()
+      for (p in m.passes) ps.add(Pass(program(MaterialShaderSource.fragment(common, text("$dir/${p.frag}")), p.frag), p.scale))
+      passes = ps
+      texIds = IntArray(m.textures.size) { texture("$dir/textures/${m.textures[it]}") }
+      material = m
+    } catch (e: Exception) { unload(); throw if (e is MaterialException) e else MaterialException("${m.id}: ${e.message}") }
+  }
+
+  fun unload() {
+    for (p in passes) { glDeleteProgram(p.prog); freeTarget(p) }
+    if (texIds.isNotEmpty()) glDeleteTextures(texIds.size, texIds, 0)
+    passes = emptyList(); texIds = IntArray(0); material = null
+  }
+
+  /** GL context or output size changed: old objects are gone / wrong size; recompile happens via the next [load]. */
+  fun contextLost() { passes = emptyList(); texIds = IntArray(0); material = null }
+
+  /** Run the chain on the held pose [src] (w x h); returns the final pass texture (the held material texture). */
+  fun render(src: Int, w: Int, h: Int, seed: Float): Int {
+    val m = material ?: throw MaterialException("no material loaded")
+    srcW = w; srcH = h
+    for ((i, p) in passes.withIndex()) {
+      ensureTarget(p, maxOf(1, (w * p.scale).toInt()), maxOf(1, (h * p.scale).toInt()))
+      glBindFramebuffer(GL_FRAMEBUFFER, p.fbo)
+      glViewport(0, 0, p.w, p.h)
+      glUseProgram(p.prog)
+      val aPos = glGetAttribLocation(p.prog, "aPos")
+      glVertexAttribPointer(aPos, 2, GL_FLOAT, false, 0, quad)
+      glEnableVertexAttribArray(aPos)
+      bind(p, "uSrc", 0, src)
+      for (k in 0 until i.coerceAtMost(4)) bind(p, "uPass$k", 1 + k, passes[k].tex)
+      for (k in texIds.indices.take(4)) bind(p, "uTex$k", 4 + k, texIds[k])
+      glUniform2f(p.u("uTexel"), 1f / w, 1f / h)
+      glUniform2f(p.u("uSize"), p.w.toFloat(), p.h.toFloat())
+      glUniform1f(p.u("uRef"), minOf(p.w, p.h) / 1080f)
+      glUniform1f(p.u("uSeed"), seed)
+      glDrawArrays(GL_TRIANGLE_STRIP, 0, 4)
+      glDisableVertexAttribArray(aPos)
+    }
+    glActiveTexture(GL_TEXTURE0)
+    glBindFramebuffer(GL_FRAMEBUFFER, 0)
+    val e = glGetError()
+    if (e != GL_NO_ERROR) throw MaterialException("${m.id}: GL error 0x${Integer.toHexString(e)}")
+    return passes.last().tex
+  }
+
+  private fun bind(p: Pass, name: String, unit: Int, tex: Int) {
+    val loc = p.u(name); if (loc < 0) return // uniform unused by this pass
+    glActiveTexture(GL_TEXTURE0 + unit); glBindTexture(GL_TEXTURE_2D, tex); glUniform1i(loc, unit)
+  }
+
+  private fun ensureTarget(p: Pass, w: Int, h: Int) {
+    if (p.fbo != 0 && p.w == w && p.h == h) return
+    freeTarget(p)
+    val t = IntArray(1); glGenTextures(1, t, 0)
+    glBindTexture(GL_TEXTURE_2D, t[0])
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, null)
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR); glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR)
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE); glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE)
+    val f = IntArray(1); glGenFramebuffers(1, f, 0)
+    glBindFramebuffer(GL_FRAMEBUFFER, f[0])
+    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, t[0], 0)
+    val st = glCheckFramebufferStatus(GL_FRAMEBUFFER)
+    p.fbo = f[0]; p.tex = t[0]; p.w = w; p.h = h
+    if (st != GL_FRAMEBUFFER_COMPLETE) throw MaterialException("FBO incomplete 0x${Integer.toHexString(st)} at ${w}x$h")
+  }
+
+  private fun freeTarget(p: Pass) {
+    if (p.fbo != 0) { glDeleteFramebuffers(1, intArrayOf(p.fbo), 0); glDeleteTextures(1, intArrayOf(p.tex), 0) }
+    p.fbo = 0; p.tex = 0; p.w = 0; p.h = 0
+  }
+
+  private fun program(frag: String, name: String): Int {
+    val vs = shader(GL_VERTEX_SHADER, MaterialShaderSource.VERT, "vertex")
+    val fs = try { shader(GL_FRAGMENT_SHADER, frag, name) } catch (e: Exception) { glDeleteShader(vs); throw e }
+    val p = glCreateProgram()
+    glAttachShader(p, vs); glAttachShader(p, fs); glLinkProgram(p)
+    glDeleteShader(vs); glDeleteShader(fs)
+    val ok = IntArray(1); glGetProgramiv(p, GL_LINK_STATUS, ok, 0)
+    if (ok[0] == 0) { val log = glGetProgramInfoLog(p); glDeleteProgram(p); throw MaterialException("link $name: ${log.take(200)}") }
+    return p
+  }
+
+  private fun shader(type: Int, src: String, name: String): Int {
+    val s = glCreateShader(type); glShaderSource(s, src); glCompileShader(s)
+    val ok = IntArray(1); glGetShaderiv(s, GL_COMPILE_STATUS, ok, 0)
+    if (ok[0] == 0) { val log = glGetShaderInfoLog(s); glDeleteShader(s); throw MaterialException("compile $name: ${log.take(200)}") }
+    return s
+  }
+
+  private fun text(path: String) = assets.open(path).use { String(it.readBytes(), Charsets.UTF_8) }
+
+  /** POT REPEAT texture (contract); non-POT is rejected because GLES 2.0 cannot REPEAT it. */
+  private fun texture(path: String): Int {
+    val bmp = assets.open(path).use { BitmapFactory.decodeStream(it) } ?: throw MaterialException("texture $path unreadable")
+    val pot = { v: Int -> v > 0 && (v and (v - 1)) == 0 }
+    if (!pot(bmp.width) || !pot(bmp.height)) { bmp.recycle(); throw MaterialException("texture $path not power-of-two") }
+    val t = IntArray(1); glGenTextures(1, t, 0)
+    glBindTexture(GL_TEXTURE_2D, t[0])
+    GLUtils.texImage2D(GL_TEXTURE_2D, 0, bmp, 0); bmp.recycle()
+    glGenerateMipmap(GL_TEXTURE_2D)
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR); glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR)
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_REPEAT); glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_REPEAT)
+    return t[0]
+  }
+}

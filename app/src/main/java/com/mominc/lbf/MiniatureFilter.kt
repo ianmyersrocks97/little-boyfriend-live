@@ -41,6 +41,27 @@ class MiniatureFilter : BaseFilterRender() {
   /** Debug counters for the status overlay ("" when tempo is off). GL-thread write. */
   @Volatile var tempoStatus = ""
     private set
+  // ---- Material Worlds (docs/MATERIALS_CONTRACT.md). UI sets [materialId]; GL thread applies it at the next tick.
+  @Volatile var materialId = MaterialRegistry.ORIGINAL
+  /** Registry + asset dir, set once by the activity before the first draw. */
+  @Volatile var materialRegistry = MaterialRegistry.EMPTY
+  @Volatile var materialDebug = false
+  /** Id actually rendering (differs from [materialId] while a failed material has fallen back to Original). GL-thread write. */
+  @Volatile var materialActive = MaterialRegistry.ORIGINAL
+    private set
+  /** Short user-facing status ("" = fine), e.g. a shader failure. */
+  @Volatile var materialStatus = ""
+    private set
+  /** Handoff section 8 counters (cumulative; read from the UI thread, written on the GL thread). */
+  val materialGate = MaterialGate()
+  @Volatile var materialCounters = ""
+    private set
+  private var renderer: MaterialRenderer? = null
+  private var appliedId = MaterialRegistry.ORIGINAL
+  private val disabled = HashSet<String>()
+  private var switchPending = false
+  private var assetsMgr: android.content.res.AssetManager? = null
+
   /** Per-second diagnostics, published from the GL thread. */
   @Volatile var stats = Stats(0f, 0f, 0f, 0L)
     private set
@@ -93,6 +114,8 @@ class MiniatureFilter : BaseFilterRender() {
   }
 
   override fun initGlFilter(context: Context) {
+    assetsMgr = context.assets
+    renderer?.contextLost(); renderer = null; appliedId = MaterialRegistry.ORIGINAL // old programs/FBOs are gone; re-applied on the next tick
     blur = Prog(GlUtil.createProgram(VERT, BLUR_FRAG))
     composite = Prog(GlUtil.createProgram(VERT, COMPOSITE_FRAG))
     copy = Prog(GlUtil.createProgram(VERT, COPY_FRAG))
@@ -121,19 +144,31 @@ class MiniatureFilter : BaseFilterRender() {
     val live = tempo && anticipate && !motionBypass
     cadence.uniqueFps = if (motionBypass) 0f else if (tempo) 8f else p[I_CADENCE]
     if (live) ingest(now) else freeRing()
-    var fresh = cadence.tick(now) || needsRender
+    syncMaterial()
+    val natural = cadence.tick(now)
+    val switchOnly = switchPending && !natural
+    var fresh = natural || needsRender
     var srcTex = previousTexId
     if (live && fresh) {
       val m = model!!
-      val id = m.select()
-      fresh = id != shownId || needsRender
-      if (fresh) { srcTex = ringTex!![(id % m.capacity).toInt()]; shownId = id; tempoUnique++ }
+      if (switchOnly && shownId >= 0) {
+        srcTex = ringTex!![(shownId % m.capacity).toInt()] // material switch: re-render the SAME held pose, no motion step
+      } else {
+        val id = m.select()
+        fresh = id != shownId || needsRender
+        if (fresh) { srcTex = ringTex!![(id % m.capacity).toInt()]; shownId = id; tempoUnique++ }
+      }
     }
     publishStats(now, live)
+    val pose = fresh && !switchOnly
+    val matOn = materialActive != MaterialRegistry.ORIGINAL && !bypass
+    val runMaterial = materialGate.tick(pose, fresh && switchOnly, matOn)
     // Hold = don't touch our output texture; encoder still gets a frame with a fresh PTS this tick.
     if (!fresh) return
-    needsRender = false
-    frameId++ // = selected pose changed (grain-seed hook for the look worker)
+    needsRender = false; switchPending = false
+    if (pose) frameId++ // = selected pose changed (grain-seed hook for the look worker); a material switch keeps the pose + seed
+    // Material stage: held pose -> material -> tilt-shift. Original never reaches here (exact bypass: no pass, no copy).
+    if (runMaterial) srcTex = runMaterial(srcTex)
 
     val out = getRenderHandler().fboId[0]
     if (bypass || Look.isBlurNeutral(p)) {
@@ -173,10 +208,44 @@ class MiniatureFilter : BaseFilterRender() {
     renderMs = (System.nanoTime() - now) / 1e6f
   }
 
+  /** Apply a requested material id on the GL thread: compile once, fall back to Original on any failure (never black). */
+  private fun syncMaterial() {
+    val want = materialId
+    if (want == appliedId) return
+    appliedId = want
+    switchPending = true; needsRender = true; materialGate.onSwitch()
+    val m = materialRegistry.resolve(want, materialDebug)
+    if (m.isOriginal) { renderer?.unload(); materialActive = MaterialRegistry.ORIGINAL; if (want == MaterialRegistry.ORIGINAL) materialStatus = ""; return }
+    if (m.id in disabled) { materialActive = MaterialRegistry.ORIGINAL; materialStatus = "${m.name} unavailable, using Original"; return }
+    val mgr = assetsMgr ?: return
+    try {
+      val r = renderer ?: MaterialRenderer(mgr).also { renderer = it }
+      r.load(m, m.dir)
+      materialActive = m.id; materialStatus = ""
+    } catch (e: Exception) { failMaterial(m, e) }
+  }
+
+  private fun runMaterial(src: Int): Int {
+    val r = renderer ?: return src
+    val id = materialActive
+    return try { r.render(src, width, height, ((frameId * 0.6180339887) % 1.0).toFloat()) }
+    catch (e: Exception) { failMaterial(materialRegistry.resolve(id, materialDebug), e); src }
+  }
+
+  private fun failMaterial(m: Material, e: Exception) {
+    disabled.add(m.id); renderer?.unload(); materialActive = MaterialRegistry.ORIGINAL
+    materialStatus = "${m.name} unavailable, using Original"
+    android.util.Log.w("LBF", "material ${m.id} disabled: ${e.message}")
+  }
+
   private fun publishStats(now: Long, live: Boolean) {
+
     if (windowStart == 0L) windowStart = now
     val dt = now - windowStart
     if (dt < 1_000_000_000L) return
+    val g = materialGate
+    materialCounters = "mat=$materialActive pose_accepted=${g.poseAccepted} material_executions=${g.executions} cache_reuse=${g.cacheReuse} presented_output=${g.presented} switches=${g.switches}"
+    android.util.Log.i("LBF", "MATCOUNT $materialCounters")
     val k = 1e9f / dt
     val uq = if (live) tempoUnique else cadence.refreshes
     stats = Stats(cadence.ticks * k, uq * k, (cadence.ticks - uq) * k, cadence.misses)
@@ -261,6 +330,7 @@ class MiniatureFilter : BaseFilterRender() {
 
   override fun release() {
     freeRing()
+    renderer?.unload(); renderer = null; appliedId = MaterialRegistry.ORIGINAL
     if (::blur.isInitialized) {
       glDeleteProgram(blur.id); glDeleteProgram(composite.id); glDeleteProgram(copy.id); glDeleteProgram(down.id)
     }

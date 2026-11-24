@@ -164,6 +164,7 @@ class MainActivity : Activity(), ConnectChecker {
     frameIdx = FramePalette.clamp(prefs.getInt("frameIdx", 0))
     stripMode = runCatching { StripMode.valueOf(prefs.getString("stripMode", null) ?: "") }.getOrDefault(StripMode.COACH)
     sceneStyle = runCatching { SceneStyle.valueOf(prefs.getString("sceneStyle", null) ?: "") }.getOrDefault(SceneStyle.PHOTO_DOLLHOUSE)
+    loadMaterials()
     loadTune()
     SceneStyle.values().mapNotNull { it.frameId }.forEach { vf.photoSource.colors[it] = MaterialColor.clamp(it, prefs.getInt(MaterialColor.prefKey(it), 0)) }
     sceneModel = runCatching { SceneModel.valueOf(prefs.getString("sceneModel", null) ?: "") }.getOrDefault(SceneModel.SMALL)
@@ -513,6 +514,29 @@ class MainActivity : Activity(), ConnectChecker {
   }
 
   private fun matIdx(id: String) = MaterialColor.clamp(id, prefs.getInt(MaterialColor.prefKey(id), 0))
+  // ---- Material Worlds: one Material item (Scene tab) -> list. Only the chosen id is persisted; default Original.
+  private fun assetText(path: String) = runCatching { assets.open(path).use { String(it.readBytes(), Charsets.UTF_8) } }.getOrNull()
+
+  private fun loadMaterials() {
+    val debug = applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE != 0
+    val reg = MaterialRegistry.parse(assetText("${MaterialRegistry.DIR}/materials.json")) +
+      (if (debug) MaterialRegistry.parse(assetText("shaders/material_test/materials.json"), "shaders/material_test") else MaterialRegistry.EMPTY)
+    filter.materialRegistry = reg; filter.materialDebug = debug
+    filter.materialId = reg.resolve(prefs.getString("materialId", null), debug).id // old prefs / unknown id -> original
+  }
+
+  private fun materialName(id: String) = filter.materialRegistry.resolve(id, filter.materialDebug).name
+
+  private fun chooseMaterial() {
+    val list = filter.materialRegistry.selectable(filter.materialDebug)
+    val cur = list.indexOfFirst { it.id == filter.materialId }.coerceAtLeast(0)
+    AlertDialog.Builder(this).setTitle("Material")
+      .setSingleChoiceItems(list.map { it.name }.toTypedArray(), cur) { d, i ->
+        filter.materialId = list[i].id; prefs.edit().putString("materialId", list[i].id).apply()
+        d.dismiss(); if (currentTab == "Scene") showTab("Scene")
+      }.setNegativeButton("Cancel", null).show()
+  }
+
   private fun cycleStrip() { stripMode = FramePalette.nextStrip(stripMode); prefs.edit().putString("stripMode", stripMode.name).apply(); applyFrame() }
 
   private fun applyFrame() {
@@ -688,6 +712,8 @@ class MainActivity : Activity(), ConnectChecker {
           }
           if (sceneModel == SceneModel.LARGE) panel.addView(label("Large is download-only in 0.5.0: the SD 1.5 pipeline is not wired yet, so it uses Procedural."))
         }
+        panel.addView(btn("Material: ${materialName(filter.materialId)}  (tap to change)") { chooseMaterial() })
+        if (filter.materialStatus.isNotEmpty()) panel.addView(label(filter.materialStatus))
         panel.addView(btn("Light strip: ${stripMode.name.lowercase()}  (tap to change)") { cycleStrip(); showTab("Scene") })
         if (sceneStyle.frameId != null) panel.addView(btn("Material color: reset to original") { val id = sceneStyle.frameId!!; prefs.edit().putInt(MaterialColor.prefKey(id), 0).apply(); vf.setMaterial(id, 0); applyFrame() })
         val sr = row()
@@ -796,6 +822,7 @@ class MainActivity : Activity(), ConnectChecker {
       appendLine("Model: ${Build.MANUFACTURER} ${Build.MODEL}  Android ${Build.VERSION.RELEASE} (SDK ${Build.VERSION.SDK_INT})")
       appendLine("Profile: ${profiles[profileIdx].name}")
       appendLine(motionDiag())
+      appendLine("Material: ${filter.materialCounters.ifEmpty { "original" }}${if (filter.materialStatus.isNotEmpty()) "  [${filter.materialStatus}]" else ""}")
       appendLine("Render CPU-submit: ${"%.2f".format(filter.renderMs)} ms")
       appendLine("Camera ids: ${runCatching { c?.camerasAvailable()?.joinToString() }.getOrNull()}")
       appendLine("Zoom range: ${runCatching { c?.getZoomRange() }.getOrNull()}")
@@ -861,7 +888,7 @@ class MainActivity : Activity(), ConnectChecker {
     val st = filter.stats
     val vfail = if (voiceOn && voice?.failed == true) " · ⛔ VOICE DSP FAILED — MUTED" else ""
     val vs = vf.statusText().let { if (it.isEmpty()) "" else "$it · " }
-    status.text = "$vs${profiles[profileIdx].name}$vfail · out ${"%.0f".format(st.ticksPerSec)} · unique ${"%.0f".format(st.uniquePerSec)} fps${if (filter.tempoStatus.isNotEmpty()) " · ${filter.tempoStatus} · picture delayed — audio live" else ""}${if (filter.bypass) " · RAW" else ""}$rec$live$hot"
+    status.text = "$vs${profiles[profileIdx].name}$vfail · out ${"%.0f".format(st.ticksPerSec)} · unique ${"%.0f".format(st.uniquePerSec)} fps${if (filter.tempoStatus.isNotEmpty()) " · ${filter.tempoStatus} · picture delayed — audio live" else ""}${if (filter.bypass) " · RAW" else ""}${if (filter.materialStatus.isNotEmpty()) " · ${filter.materialStatus}" else ""}$rec$live$hot"
     main.postDelayed(::tick, 500)
   }
 

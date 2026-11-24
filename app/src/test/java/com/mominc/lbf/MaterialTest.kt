@@ -1,0 +1,94 @@
+package com.mominc.lbf
+
+import org.junit.Assert.*
+import org.junit.Test
+
+class MaterialTest {
+  private val json = """{ "schema": 1, "version": "m1", "materials": [
+    { "id": "original", "name": "Original", "status": "ship", "passes": [] },
+    { "id": "anime_cel", "name": "Anime", "status": "ship", "passes": [ {"frag": "a.glsl", "scale": 0.5}, {"frag": "b.glsl"} ], "textures": ["paper.png", {"file": "x.png"}] },
+    { "id": "cand", "name": "Cand", "status": "candidate", "passes": [ {"frag": "c.glsl"} ] },
+    { "id": "bad", "name": "Rejected", "status": "rejected", "passes": [ {"frag": "d.glsl"} ] },
+    { "id": "anime_cel", "name": "Dup", "status": "ship", "passes": [ {"frag": "z.glsl"} ] },
+    { "id": "nopass", "name": "NoPass", "status": "ship", "passes": [] } ] }"""
+
+  @Test fun parsesPassesTexturesAndScale() {
+    val m = MaterialRegistry.parse(json).materials.first { it.id == "anime_cel" }
+    assertEquals("Anime", m.name)
+    assertEquals(listOf(MaterialPass("a.glsl", 0.5f), MaterialPass("b.glsl", 1f)), m.passes)
+    assertEquals(listOf("paper.png", "x.png"), m.textures)
+  }
+
+  @Test fun duplicateIdFirstWins() = assertEquals("Anime", MaterialRegistry.parse(json).materials.first { it.id == "anime_cel" }.name)
+
+  @Test fun selectableHidesCandidatesInReleaseAndRejectedAlways() {
+    val r = MaterialRegistry.parse(json)
+    assertEquals(listOf("original", "anime_cel"), r.selectable(false).map { it.id })
+    assertEquals(listOf("original", "anime_cel", "cand"), r.selectable(true).map { it.id })
+  }
+
+  @Test fun unknownOrMissingFallsBackToOriginal() {
+    val r = MaterialRegistry.parse(json)
+    for (id in listOf(null, "", "nope", "bad", "cand", "nopass")) assertEquals(id, "original", r.resolve(id, false).id)
+    assertEquals("anime_cel", r.resolve("anime_cel", false).id)
+    assertEquals("cand", r.resolve("cand", true).id)
+  }
+
+  @Test fun badJsonOrSchemaIsOriginalOnly() {
+    for (j in listOf(null, "", "not json", """{"schema":2,"materials":[]}""", """{"schema":1}""")) {
+      val r = MaterialRegistry.parse(j)
+      assertEquals(listOf("original"), r.selectable(true).map { it.id })
+    }
+  }
+
+  @Test fun mergeKeepsFirstOnIdClash() {
+    val a = MaterialRegistry.parse(json); val b = MaterialRegistry.parse("""{"schema":1,"materials":[{"id":"anime_cel","name":"X","status":"ship","passes":[{"frag":"q"}]},{"id":"t","name":"T","status":"candidate","passes":[{"frag":"t"}]}]}""", "shaders/material_test")
+    val m = (a + b).materials
+    assertEquals("Anime", m.first { it.id == "anime_cel" }.name)
+    assertEquals("shaders/material_test", m.first { it.id == "t" }.dir)
+  }
+
+  @Test fun shaderAssemblyOrderIsPrecisionCommonPass() {
+    val s = MaterialShaderSource.fragment("float luma(vec3 c){return 0.;}", "void main(){}")
+    assertTrue(s.startsWith("precision mediump float;"))
+    assertTrue(s.indexOf("float luma") < s.indexOf("void main"))
+    assertTrue(MaterialShaderSource.VERT.contains("vUv = aPos*0.5+0.5"))
+  }
+
+  /** 8 poses/s for 10 s at 30 output ticks/s with switches mid-stream: executions == poses while active + switch re-renders while active. */
+  @Test fun executionsFollowPosesNotOutputTicks() {
+    val g = MaterialGate()
+    val cad = Cadence().apply { uniqueFps = 8f }
+    var active = false; var switchPending = false
+    var expected = 0L; var switchOnlyTicks = 0L
+    for (n in 0 until 300) {
+      val now = 1_000_000_000L + n * 33_333_333L
+      if (n == 61) { active = true; switchPending = true; g.onSwitch() }
+      if (n == 200) { active = false; switchPending = true; g.onSwitch() }
+      val pose = cad.tick(now)
+      val sw = switchPending && !pose
+      switchPending = false
+      if (sw) switchOnlyTicks++
+      if ((pose || sw) && active) expected++
+      g.tick(pose, sw, active)
+    }
+    assertEquals(300L, g.presented)
+    assertEquals(expected, g.executions)
+    assertTrue("~8 poses/s, got ${g.poseAccepted}", g.poseAccepted in 79..81)
+    assertTrue("executions (${g.executions}) far below output ticks", g.executions < 100)
+    assertEquals(300L - g.poseAccepted - switchOnlyTicks, g.cacheReuse)
+  }
+
+  @Test fun originalNeverExecutes() {
+    val g = MaterialGate()
+    repeat(100) { assertFalse(g.tick(it % 4 == 0, false, false)) }
+    assertEquals(0L, g.executions); assertEquals(25L, g.poseAccepted); assertEquals(75L, g.cacheReuse)
+  }
+
+  @Test fun switchRerenderIsNotAPose() {
+    val g = MaterialGate()
+    g.onSwitch()
+    assertTrue(g.tick(false, true, true))
+    assertEquals(0L, g.poseAccepted); assertEquals(1L, g.executions); assertEquals(0L, g.cacheReuse); assertEquals(1L, g.switches)
+  }
+}
