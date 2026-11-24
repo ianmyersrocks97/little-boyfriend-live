@@ -227,7 +227,7 @@
    }
   },
   {
-   "name": "universe 10: <=48 imgs with src (max 10); fps readout 25.4 (longest frame 867 ms)",
+   "name": "universe 10: <=48 imgs with src (max 10); fps readout 60.4 (longest frame 17 ms)",
    "ok": true,
    "detail": ""
   },
@@ -250,7 +250,7 @@
    }
   },
   {
-   "name": "universe 100: <=48 imgs with src (max 21); fps readout 57.5 (longest frame 33 ms)",
+   "name": "universe 100: <=48 imgs with src (max 22); fps readout 60 (longest frame 33 ms)",
    "ok": true,
    "detail": ""
   },
@@ -273,7 +273,7 @@
    }
   },
   {
-   "name": "universe 1000: <=48 imgs with src (max 22); fps readout 60.4 (longest frame 17 ms)",
+   "name": "universe 1000: <=48 imgs with src (max 22); fps readout 60 (longest frame 33 ms)",
    "ok": true,
    "detail": ""
   },
@@ -293,10 +293,10 @@
    "detail": {
     "dwellPlaying": 1,
     "t1": [
-     0.667747
+     0.450167
     ],
     "t2": [
-     1.396942
+     1.164106
     ]
    }
   },
