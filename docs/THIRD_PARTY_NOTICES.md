@@ -12,3 +12,5 @@ Full Apache-2.0 text: https://www.apache.org/licenses/LICENSE-2.0.txt
   - SHA-256: `6f1f3530a1a2324b19752018ce756088b07973cda8d7d890034ace5c8a48c40b`
   - NOT bundled in the APK: downloaded on first use into the app files dir and verified against this hash (see Models.SMALL in ModelDownloader.kt).
 - **Stable Diffusion 1.5 Inpainting** (Large option, download only, nothing shipped or pinned yet) — CreativeML Open RAIL-M (use restrictions apply) — see PLAN_V3 "Spike findings". A file must be vetted and its URL/SHA-256 recorded here before `Models.LARGE` is pinned.
+- **Coach XP Flight scene** (`app/src/main/assets/universe/coach/*.mjs`: level-map-scene, flight-scroll, flight-score, space-rocks, level-map-domain) — same owner (MYR5 Coach, D:/Repos/coach-app @ 16618a6) — AGPL-3.0, vendored byte-identical; hashes in `assets/universe/coach/PROVENANCE.md`.
+- **Kenney Space Shooter Remastered meteors** (`assets/universe/pod/worlds/kenney-meteor-*.png`) — Kenney — CC0 (license text beside them).
