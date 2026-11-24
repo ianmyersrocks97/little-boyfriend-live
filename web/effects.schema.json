@@ -1,0 +1,130 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://mominc.online/little-boyfriend/app/effects.schema.json",
+  "title": "Little Boyfriend effects v1",
+  "description": "Look params + presets, tempo modes, depth/zoom constants, material colours and the frame list, mirrored from the Android Kotlin source by tools/web/check_parity.mjs. The Kotlin is the source of truth; the Kotlin-derived sections are regenerated with check_parity.mjs --write, the 'web' section is hand-maintained.",
+  "type": "object",
+  "required": ["schemaVersion", "look", "tempo", "depth", "frameTune", "material", "framePalette", "constants", "frames", "web"],
+  "additionalProperties": false,
+  "$defs": {
+    "num": {"type": "number"},
+    "numMap": {"type": "object", "additionalProperties": {"type": "number"}},
+    "range": {"type": "array", "minItems": 2, "items": {"type": "number"}},
+    "rangeMap": {"type": "object", "additionalProperties": {"type": "array", "minItems": 2, "items": {"type": "number"}}}
+  },
+  "properties": {
+    "schemaVersion": {"const": 1},
+    "look": {
+      "type": "object",
+      "required": ["schema", "default", "params", "presets", "speeds", "grainAmp"],
+      "additionalProperties": false,
+      "properties": {
+        "schema": {"type": "integer", "minimum": 1},
+        "default": {"type": "string"},
+        "grainAmp": {"type": "number", "minimum": 0},
+        "speeds": {"type": "array", "minItems": 1, "items": {"type": "number", "minimum": 1}},
+        "params": {
+          "type": "array", "minItems": 1,
+          "items": {
+            "type": "object",
+            "required": ["key", "label", "min", "max", "neutral", "since", "def"],
+            "additionalProperties": false,
+            "properties": {
+              "key": {"type": "string"}, "label": {"type": "string"},
+              "min": {"type": "number"}, "max": {"type": "number"},
+              "neutral": {"type": ["number", "null"]},
+              "since": {"type": "integer", "minimum": 1}, "def": {"type": "number"}
+            }
+          }
+        },
+        "presets": {"type": "object", "additionalProperties": {"$ref": "#/$defs/numMap"}}
+      }
+    },
+    "tempo": {
+      "type": "object",
+      "required": ["modes", "live", "cadence", "model", "onset", "frameDiff"],
+      "additionalProperties": false,
+      "properties": {
+        "modes": {"$ref": "#/$defs/numMap"},
+        "live": {"type": "string"},
+        "cadence": {"type": "object", "required": ["HALF_TICK_MS", "LIVE"], "properties": {"HALF_TICK_MS": {"type": "number"}, "LIVE": {"type": "string"}}},
+        "model": {"type": "object", "required": ["targetDelay", "maxDelay", "holdSec", "speed", "safety", "minSpacing", "maxAge", "MIN_HOLD"], "additionalProperties": {"type": "number"}},
+        "onset": {"type": "object", "required": ["need", "quiet", "floorHi"], "additionalProperties": {"type": "number"}},
+        "frameDiff": {"type": "object", "required": ["CENTRE_WEIGHT"], "additionalProperties": {"type": "number"}}
+      }
+    },
+    "depth": {
+      "type": "object",
+      "required": ["params", "ranges", "layers"],
+      "additionalProperties": false,
+      "properties": {
+        "params": {"$ref": "#/$defs/numMap"},
+        "ranges": {"$ref": "#/$defs/rangeMap"},
+        "layers": {"type": "object", "required": ["rim", "wall", "cam", "blur"], "additionalProperties": {"$ref": "#/$defs/numMap"}}
+      }
+    },
+    "frameTune": {
+      "type": "object", "required": ["defaults", "ranges"], "additionalProperties": false,
+      "properties": {"defaults": {"$ref": "#/$defs/numMap"}, "ranges": {"$ref": "#/$defs/rangeMap"}}
+    },
+    "material": {
+      "type": "object", "required": ["palettes"], "additionalProperties": false,
+      "properties": {"palettes": {"type": "object", "additionalProperties": {"type": "array", "minItems": 2, "items": {"type": "integer", "minimum": 0, "maximum": 16777215}}}}
+    },
+    "framePalette": {
+      "type": "object",
+      "required": ["defaultMetal", "defaultStrip", "hueSteps", "metal", "strip", "shades", "stripSeq"],
+      "additionalProperties": false,
+      "properties": {
+        "defaultMetal": {"type": "string"}, "defaultStrip": {"type": "string"},
+        "hueSteps": {"type": "array", "items": {"type": "integer"}},
+        "metal": {"$ref": "#/$defs/numMap"}, "strip": {"$ref": "#/$defs/numMap"},
+        "shades": {"type": "array", "items": {"type": "number"}}, "stripSeq": {"type": "array", "items": {"type": "number"}}
+      }
+    },
+    "constants": {
+      "type": "object",
+      "required": ["depthMath", "frameMath", "glass", "miniature", "pose", "reveal"],
+      "additionalProperties": {"$ref": "#/$defs/numMap"}
+    },
+    "frames": {
+      "type": "array", "minItems": 1,
+      "items": {
+        "type": "object",
+        "required": ["id", "w", "h", "aperture", "neutral", "reserveX"],
+        "additionalProperties": false,
+        "properties": {
+          "id": {"type": "string", "enum": ["dollhouse", "birdhouse", "mason_jar", "cardboard_box"]},
+          "w": {"type": "integer", "minimum": 1}, "h": {"type": "integer", "minimum": 1},
+          "aperture": {"type": "object", "required": ["cx", "cy", "rx", "ry"], "additionalProperties": {"type": "number"}},
+          "neutral": {"type": "object", "required": ["u0", "u1"], "additionalProperties": {"type": "number"}},
+          "reserveX": {"type": "number"}
+        }
+      }
+    },
+    "web": {
+      "type": "object",
+      "required": ["quality", "tempo", "testPattern"],
+      "additionalProperties": false,
+      "properties": {
+        "quality": {
+          "type": "object",
+          "required": ["start", "tiers", "sampleEvery", "settleMs", "slowDtMs", "slowGpuMs", "downAfterMs", "upGpuMs", "upSamples", "upAfterMs"],
+          "additionalProperties": false,
+          "properties": {
+            "start": {"type": "string", "enum": ["high", "balanced", "low"]},
+            "sampleEvery": {"type": "integer", "minimum": 1}, "settleMs": {"type": "number"}, "slowDtMs": {"type": "number"}, "slowGpuMs": {"type": "number"},
+            "downAfterMs": {"type": "number"}, "upGpuMs": {"type": "number"}, "upSamples": {"type": "integer", "minimum": 1}, "upAfterMs": {"type": "number"},
+            "tiers": {
+              "type": "array", "minItems": 1,
+              "items": {"type": "object", "required": ["name", "w", "h", "fpsCap"], "additionalProperties": false,
+                "properties": {"name": {"type": "string", "enum": ["high", "balanced", "low"]}, "w": {"type": "integer", "minimum": 8}, "h": {"type": "integer", "minimum": 8}, "fpsCap": {"type": "number", "minimum": 1}}}
+            }
+          }
+        },
+        "tempo": {"type": "object", "required": ["ringBudgetBytes"], "additionalProperties": false, "properties": {"ringBudgetBytes": {"type": "integer", "minimum": 1048576}}},
+        "testPattern": {"type": "object", "required": ["sweepPeriodS", "sweepStart", "sweepEnd"], "additionalProperties": {"type": "number"}}
+      }
+    }
+  }
+}
