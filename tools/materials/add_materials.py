@@ -13,7 +13,7 @@ M = [
  ("paper_cutout", "Paper Cutout", "ship", base + [{"frag": "paper_cutout.glsl", "scale": 1.0}], ["textures/paper_tooth.png"]),
  ("printed_comic", "Printed Comic", "candidate", base + [{"frag": "printed_comic.glsl", "scale": 1.0}], ["textures/paper_tooth.png"]),
  ("gouache", "Painted World", "candidate", base + [{"frag": "gouache.glsl", "scale": 1.0}], ["textures/brush.png"]),
- ("crosshatch_ink", "Crosshatch Ink", "candidate", [{"frag": "graphite_blur.glsl", "scale": 0.5}, {"frag": "crosshatch_ink.glsl", "scale": 1.0}],
+ ("crosshatch_ink", "Crosshatch Ink", "candidate", [{"frag": "base_h.glsl", "scale": 0.5}, {"frag": "base_v.glsl", "scale": 0.5}, {"frag": "graphite_blur2.glsl", "scale": 0.5}, {"frag": "crosshatch_ink.glsl", "scale": 1.0}],
   ["textures/hatch_a.png", "textures/hatch_b.png", "textures/paper_tooth.png"]),
  ("watercolor", "Watercolor", "candidate", strong + [{"frag": "watercolor.glsl", "scale": 1.0}], ["textures/paper_tooth.png"]),
  ("kuwahara_oil", "Kuwahara Oil", "candidate", [{"frag": "kuwahara.glsl", "scale": 0.5}, {"frag": "kuwahara_oil.glsl", "scale": 1.0}], ["textures/paper_tooth.png"]),

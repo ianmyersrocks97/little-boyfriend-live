@@ -22,8 +22,10 @@ const libPath = lib ? `/res/${lib}/app/src/main/assets/shaders/material/` : '/ap
 await page.goto(base + '/tools/materials/harness.html?lib=' + encodeURIComponent(libPath)); await page.waitForFunction(() => window.H); await page.evaluate(() => H.loadLib());
 const urls = Array.from({length: 16}, (_, i) => `${base}/res/frames/seq_rtmp/s_${String(i + 1).padStart(2, '0')}.png`);
 const photo = base + '/res/photos/p3_woman_phone.jpg';
+const quick = process.argv.includes('--quick');
 const r = {};
 r.rtmp = await page.evaluate(([u, ids]) => H.temporal(u, ids, 720, 1280), [urls, ids]);
+if (quick) { for (const id of ids) console.log(id, 'rtmp', r.rtmp.mats[id].ratioVsSource + 'x'); await browser.close(); srv.close(); process.exit(0); }
 r.noise3 = await page.evaluate(([u, ids]) => H.temporalNoise(u, 3, ids, 720, 1280), [photo, ids]);
 r.noise8 = await page.evaluate(([u, ids]) => H.temporalNoise(u, 8, ids, 720, 1280), [photo, ids]);
 r.repeatDiffBytes = await page.evaluate(([u, ids]) => H.stability(u, ids, 720, 1280), [photo, ids]);

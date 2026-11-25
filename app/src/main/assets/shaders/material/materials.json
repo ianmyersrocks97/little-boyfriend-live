@@ -202,7 +202,15 @@
    "status": "candidate",
    "passes": [
     {
-     "frag": "graphite_blur.glsl",
+     "frag": "base_h.glsl",
+     "scale": 0.5
+    },
+    {
+     "frag": "base_v.glsl",
+     "scale": 0.5
+    },
+    {
+     "frag": "graphite_blur2.glsl",
      "scale": 0.5
     },
     {
