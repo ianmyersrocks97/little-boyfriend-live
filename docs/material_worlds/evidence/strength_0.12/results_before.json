@@ -1,0 +1,171 @@
+{
+ "generated": "2026-11-25T07:13:29.144Z",
+ "registryVersion": "m1",
+ "gl": {
+  "renderer1": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)",
+  "renderer2": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)",
+  "timerExt1": true,
+  "timerExt2": true,
+  "maxTex": 8192
+ },
+ "compile": {
+  "webgl1": {
+   "base_h.glsl": "ok",
+   "base_v.glsl": "ok",
+   "anime_cel.glsl": "ok",
+   "graphite_blur2.glsl": "ok",
+   "graphite.glsl": "ok",
+   "soft_pixel.glsl": "ok",
+   "strong_h.glsl": "ok",
+   "strong_v.glsl": "ok",
+   "clay.glsl": "ok",
+   "felt.glsl": "ok",
+   "paper_cutout.glsl": "ok",
+   "printed_comic.glsl": "ok",
+   "gouache.glsl": "ok",
+   "crosshatch_ink.glsl": "ok",
+   "watercolor.glsl": "ok",
+   "kuwahara.glsl": "ok",
+   "kuwahara_oil.glsl": "ok",
+   "stained_glass.glsl": "ok",
+   "mosaic_tiles.glsl": "ok",
+   "cross_stitch.glsl": "ok",
+   "knit.glsl": "ok",
+   "toy_bricks.glsl": "ok",
+   "wax_crayon.glsl": "ok",
+   "linocut.glsl": "ok"
+  },
+  "webgl2": {
+   "base_h.glsl": "ok",
+   "base_v.glsl": "ok",
+   "anime_cel.glsl": "ok",
+   "graphite_blur2.glsl": "ok",
+   "graphite.glsl": "ok",
+   "soft_pixel.glsl": "ok",
+   "strong_h.glsl": "ok",
+   "strong_v.glsl": "ok",
+   "clay.glsl": "ok",
+   "felt.glsl": "ok",
+   "paper_cutout.glsl": "ok",
+   "printed_comic.glsl": "ok",
+   "gouache.glsl": "ok",
+   "crosshatch_ink.glsl": "ok",
+   "watercolor.glsl": "ok",
+   "kuwahara.glsl": "ok",
+   "kuwahara_oil.glsl": "ok",
+   "stained_glass.glsl": "ok",
+   "mosaic_tiles.glsl": "ok",
+   "cross_stitch.glsl": "ok",
+   "knit.glsl": "ok",
+   "toy_bricks.glsl": "ok",
+   "wax_crayon.glsl": "ok",
+   "linocut.glsl": "ok"
+  }
+ },
+ "sheets": [
+  "sheet_p1_smiling_pink_shirt_720x1280.jpg",
+  "sheet_p1_smiling_pink_shirt_1080x1920.jpg",
+  "sheet_p3_woman_phone_720x1280.jpg",
+  "sheet_p3_woman_phone_1080x1920.jpg"
+ ],
+ "stability": {
+  "original": 0,
+  "clay": 0,
+  "felt": 0,
+  "watercolor": 0
+ },
+ "timing1080": {
+  "clay": {
+   "median": 192.6,
+   "p95": 207,
+   "min": 106.6,
+   "kind": "wall(gl.finish+readPixels)"
+  },
+  "felt": {
+   "median": 258,
+   "p95": 266.5,
+   "min": 177,
+   "kind": "wall(gl.finish+readPixels)"
+  },
+  "watercolor": {
+   "median": 162.7,
+   "p95": 169,
+   "min": 150.5,
+   "kind": "wall(gl.finish+readPixels)"
+  }
+ },
+ "temporal": {
+  "emulator": {
+   "staticBlocksPct": 100,
+   "sourceFlicker": 0,
+   "mats": {
+    "clay": {
+     "flicker": 0,
+     "ratioVsSource": 0
+    },
+    "felt": {
+     "flicker": 0,
+     "ratioVsSource": 0
+    },
+    "watercolor": {
+     "flicker": 0,
+     "ratioVsSource": 0
+    }
+   }
+  },
+  "rtmp": {
+   "staticBlocksPct": 85.4,
+   "sourceFlicker": 0.301,
+   "mats": {
+    "clay": {
+     "flicker": 0.188,
+     "ratioVsSource": 0.62
+    },
+    "felt": {
+     "flicker": 0.181,
+     "ratioVsSource": 0.6
+    },
+    "watercolor": {
+     "flicker": 0.196,
+     "ratioVsSource": 0.65
+    }
+   }
+  },
+  "noise_sigma3_pose_p3": {
+   "staticBlocksPct": 100,
+   "sourceFlicker": 2.789,
+   "mats": {
+    "clay": {
+     "flicker": 0.383,
+     "ratioVsSource": 0.14
+    },
+    "felt": {
+     "flicker": 0.311,
+     "ratioVsSource": 0.11
+    },
+    "watercolor": {
+     "flicker": 0.478,
+     "ratioVsSource": 0.17
+    }
+   }
+  },
+  "noise_sigma8_pose_p3": {
+   "staticBlocksPct": 61.8,
+   "sourceFlicker": 6.68,
+   "mats": {
+    "clay": {
+     "flicker": 0.762,
+     "ratioVsSource": 0.11
+    },
+    "felt": {
+     "flicker": 0.598,
+     "ratioVsSource": 0.09
+    },
+    "watercolor": {
+     "flicker": 0.961,
+     "ratioVsSource": 0.14
+    }
+   }
+  }
+ }
+}

@@ -104,6 +104,7 @@ class R {
       if ((l = u('uSize'))) gl.uniform2f(l, w, h);
       if ((l = u('uRef'))) gl.uniform1f(l, Math.min(outW, outH) / 1080);
       if ((l = u('uSeed'))) gl.uniform1f(l, seed);
+      if ((l = u('uAmt'))) gl.uniform1f(l, H.amt === undefined ? 1 : H.amt);
       gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
       outs.push(tg);
     });
@@ -160,6 +161,8 @@ H.render = async (url, mat, w, h) => {
   const r = getR(2); r.setSource(cover(await loadImg(url), w, h));
   return r.read(r.run(mat, w, h), w, h);
 };
+
+H.renderCanvas = async (url, mat, w, h) => toCanvas(await H.render(url, mat, w, h));
 
 H.sheet = async (url, w, h, ids, title) => {
   const img = await loadImg(url), r = getR(2); r.setSource(cover(img, w, h));
