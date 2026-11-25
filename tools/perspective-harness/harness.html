@@ -17,11 +17,11 @@ const decode = c => (c < 1 || c > 254) ? NaN : 1 / (0.125 + (c - 1) / 253 * 3.87
 // ---------------- synthetic scenes (camera at origin, world up = +y, OpenGL camera axes) ----------------
 const WALLZ = decode(encode(2.0)); // a depth the 8-bit codec represents exactly, so the wall test measures the shader, not the codec step (~3 cm at 2 m)
 function axes(pitchDeg) { const p = rad(pitchDeg), s = Math.sin(p), c = Math.cos(p); return {x: [1, 0, 0], y: [0, c, -s], z: [0, s, c]}; }
-function buildScene(kind, cam = null) { // cam = {pos, ax:{x,y,z}} world camera; default = the source camera at the origin
+function buildScene(kind, cam = null, opts = {}) { // cam = {pos, ax:{x,y,z}} world camera; default = the source camera at the origin
   const pitch = kind === 'C' ? 0 : 30, p = rad(pitch), sp = Math.sin(p), cp = Math.cos(p), H0 = 0.35;
   const tc = H0 / (sp || 1);
   const dot = kind === 'C' ? {x: 0, y: 0} : {x: 0, z: -tc * cp};
-  const box = kind === 'B' ? {cx: 0, cz: -tc * cp - 0.25, hw: 0.09, hd: 0.09, h: 0.12} : null;
+  const box = kind === 'B' && !opts.none ? {cx: 0, cz: -tc * cp - 0.25 + (opts.dz || 0), hw: 0.09, hd: 0.09, h: 0.12, ...(opts.box || {})} : null;
   const data = new Uint8Array(W * HT * 4);
   for (let j = 0; j < HT; j++) for (let i = 0; i < W; i++) {
     const u = i + 0.5, v = j + 0.5, dcx = (u - CX) / FX, dcy = (v - CY) / FY;
@@ -214,7 +214,236 @@ function plain(buf) { // RGB-only picture (debug view)
   ctx.putImageData(id, 0, 0); return c.toDataURL('image/png').split(',')[1];
 }
 
+// ---------------- Phase 5: keyframe cache ----------------
+// The same shader files the Android stage loads. The slot bookkeeping (trigger/TTL/eviction/dedupe/epoch) is Kotlin and unit tested;
+// here the harness drives the GPU passes in the order the stage does: per frame (1) agreement of every existing keyframe against the
+// CURRENT frame's depth, (2) insertion, then render live mesh + keyframes only into live-invalid pixels.
+const KW = 144, KH = 256, KS = KW / W, STEP8 = 85 / 255, CONFTH = ((2 - 1) * 85 - 0.5) / 255; // OBS_REQUIRED = 2
+let PC = null;
+const CELLPX = 5; // one keyframe mesh grid cell in harness pixels: 256-texel keyframe, 128-vertex grid -> 2 texels = 5 px at 360 wide
+async function setupCache() {
+  if (PC) return;
+  PC = {kf: await prog('perspective_quad.vert', 'perspective_kf.frag'), agree: await prog('perspective_quad.vert', 'perspective_agree.frag'),
+    stats: await prog('perspective_quad.vert', 'perspective_stats.frag'), cache: await prog('perspective_cache.vert', 'perspective_cache.frag'),
+    comp: await prog('perspective_quad.vert', 'perspective_cachecomp.frag'), union: await prog('perspective_quad.vert', 'perspective_union.frag')};
+  PC.statT = target(64, 8, false, false);
+  PC.lowCache = target(64, Math.round(64 * HT / W), true, false); PC.lowUnion = target(64, Math.round(64 * HT / W), false, false);
+}
+const bindT = (p, name, unit, tex) => { gl.activeTexture(gl.TEXTURE0 + unit); gl.bindTexture(gl.TEXTURE_2D, tex); gl.uniform1i(U(p, name), unit); };
+const c2wOf = cam => new Float32Array([...cam.ax.x, 0, ...cam.ax.y, 0, ...cam.ax.z, 0, ...cam.pos, 1]);
+function relative(cur, key) { // port of CachePose.relative: inverse(cur) * key
+  const o = new Float32Array(16), t = [key[12] - cur[12], key[13] - cur[13], key[14] - cur[14]];
+  for (let c = 0; c < 3; c++) { for (let r = 0; r < 3; r++) o[c * 4 + r] = cur[r * 4] * key[c * 4] + cur[r * 4 + 1] * key[c * 4 + 1] + cur[r * 4 + 2] * key[c * 4 + 2]; o[c * 4 + 3] = 0; }
+  for (let r = 0; r < 3; r++) o[12 + r] = cur[r * 4] * t[0] + cur[r * 4 + 1] * t[1] + cur[r * 4 + 2] * t[2];
+  o[15] = 1; return o;
+}
+function mul4(a, b) { const o = new Float32Array(16); for (let c = 0; c < 4; c++) for (let r = 0; r < 4; r++) { let s = 0; for (let k = 0; k < 4; k++) s += a[k * 4 + r] * b[c * 4 + k]; o[c * 4 + r] = s; } return o; }
+const rotV = (v, ax, ang) => { const c = Math.cos(ang), s = Math.sin(ang), d = ax[0] * v[0] + ax[1] * v[1] + ax[2] * v[2], x = [ax[1] * v[2] - ax[2] * v[1], ax[2] * v[0] - ax[0] * v[2], ax[0] * v[1] - ax[1] * v[0]];
+  return [0, 1, 2].map(i => v[i] * c + x[i] * s + ax[i] * d * (1 - c)); };
+function orbitCam(base, Pw, liftDeg, yawDeg) { // camera orbit about the pivot: up by liftDeg about the camera x axis, then yaw about world Y; keeps looking at the pivot
+  const mk = sgn => { const rot = v => rotV(rotV(v, base.ax.x, sgn * rad(liftDeg)), [0, 1, 0], rad(yawDeg)); const po = rot([0, 1, 2].map(i => base.pos[i] - Pw[i]));
+    return {pos: [0, 1, 2].map(i => Pw[i] + po[i]), ax: {x: rot(base.ax.x), y: rot(base.ax.y), z: rot(base.ax.z)}}; };
+  const a = mk(1), b = mk(-1); return a.pos[1] > b.pos[1] ? a : b;
+}
+
+function shiftCam(base, d, yawDeg) { // the phone raised / moved sideways by d metres and turned yawDeg about world Y (keeps the subject in frame); pitch unchanged
+  const rot = v => rotV(v, [0, 1, 0], rad(yawDeg));
+  return {pos: [0, 1, 2].map(i => base.pos[i] + d[i]), ax: {x: rot(base.ax.x), y: rot(base.ax.y), z: rot(base.ax.z)}};
+}
+function captureKey(src, c2w) {
+  const key = target(KW, KH, false, true), mA = target(KW, KH, false, false), mB = target(KW, KH, false, false);
+  quad(PC.kf, key, p => { bindT(p, 'uSrc', 0, src); gl.uniform2f(U(p, 'uSize'), W, HT); });
+  for (const m of [mA, mB]) { gl.bindFramebuffer(gl.FRAMEBUFFER, m.fbo); gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT); }
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+  return {key, m: [mA, mB], cur: 0, c2w, ks: [FX * KS, FY * KS, CX * KS, CY * KS]};
+}
+function agree(slot, curC2w, curTex, reject = 1) {
+  const rel = relative(curC2w, slot.c2w), out = slot.m[1 - slot.cur];
+  quad(PC.agree, out, p => {
+    bindT(p, 'uKey', 0, slot.key.tex); bindT(p, 'uMaskIn', 1, slot.m[slot.cur].tex); bindT(p, 'uCur', 2, curTex);
+    gl.uniform2f(U(p, 'uKeySize'), KW, KH); gl.uniform2f(U(p, 'uCurSize'), W, HT);
+    gl.uniform4f(U(p, 'uKs'), ...slot.ks); gl.uniform4f(U(p, 'uKc'), FX, FY, CX, CY); gl.uniformMatrix4fv(U(p, 'uKeyToCur'), false, rel);
+    gl.uniform1f(U(p, 'uReject'), reject); gl.uniform1f(U(p, 'uInc'), STEP8);
+  });
+  slot.cur = 1 - slot.cur; gl.activeTexture(gl.TEXTURE0);
+}
+function slotStats(slots) { // one 2 KB readback: per slot confirmed / compared / violated / alive shares
+  const t = PC.statT, p = PC.stats;
+  gl.bindFramebuffer(gl.FRAMEBUFFER, t.fbo); gl.disable(gl.DEPTH_TEST); gl.disable(gl.BLEND); gl.useProgram(p);
+  gl.bindBuffer(gl.ARRAY_BUFFER, quadBuf); const a = gl.getAttribLocation(p, 'aPos'); gl.enableVertexAttribArray(a); gl.vertexAttribPointer(a, 2, gl.FLOAT, false, 0, 0);
+  slots.forEach((s, i) => { gl.viewport(i * 8, 0, 8, 8); bindT(p, 'uKey', 0, s.key.tex); bindT(p, 'uMask', 1, s.m[s.cur].tex); gl.uniform2f(U(p, 'uKeySize'), KW, KH); gl.uniform1f(U(p, 'uConf'), CONFTH); gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4); });
+  gl.disableVertexAttribArray(a); gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+  const b = read(t), out = [];
+  slots.forEach((s, i) => { const v = [0, 0, 0, 0]; for (let y = 0; y < 8; y++) for (let x = 0; x < 8; x++) for (let c = 0; c < 4; c++) v[c] += b[(y * 64 + i * 8 + x) * 4 + c];
+    out.push({conf: v[0] / 64 / 255, cmp: v[1] / 64 / 255, vio: v[2] / 64 / 255, alive: v[3] / 64 / 255}); });
+  return out;
+}
+// slots newest first (the Kotlin order() cost reduces to recency for this synthetic sequence)
+function drawCacheJs(t, liveTex, M, slots, curC2w) {
+  const p = PC.cache;
+  gl.bindFramebuffer(gl.FRAMEBUFFER, t.fbo); gl.viewport(0, 0, t.w, t.h); gl.disable(gl.BLEND); gl.disable(gl.CULL_FACE); gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LESS); gl.depthMask(true);
+  gl.clearColor(0, 0, 0, 0); gl.clearDepth(1); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+  gl.useProgram(p);
+  gl.uniform2f(U(p, 'uKeySize'), KW, KH); gl.uniform4f(U(p, 'uKp'), FX, FY, CX, CY); gl.uniform2f(U(p, 'uOut'), W, HT);
+  gl.uniform2f(U(p, 'uStep'), 1 / (mesh.nx - 1), 1 / (mesh.ny - 1)); gl.uniform1f(U(p, 'uConf'), CONFTH); gl.uniform1f(U(p, 'uUseLive'), liveTex ? 1 : 0);
+  gl.bindBuffer(gl.ARRAY_BUFFER, mesh.vbo); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, mesh.ibo);
+  const a = gl.getAttribLocation(p, 'aGrid'); gl.enableVertexAttribArray(a); gl.vertexAttribPointer(a, 2, gl.FLOAT, false, 0, 0);
+  slots.forEach((s, n) => {
+    bindT(p, 'uKey', 0, s.key.tex); bindT(p, 'uMask', 1, s.m[s.cur].tex); bindT(p, 'uLive', 2, liveTex || s.key.tex);
+    gl.uniform4f(U(p, 'uKs'), ...s.ks); gl.uniformMatrix4fv(U(p, 'uM'), false, mul4(M, relative(curC2w, s.c2w))); gl.uniform1f(U(p, 'uBias'), n * 0.01);
+    gl.drawElements(gl.TRIANGLES, mesh.count, gl.UNSIGNED_SHORT, 0);
+  });
+  gl.disableVertexAttribArray(a); gl.disable(gl.DEPTH_TEST); gl.activeTexture(gl.TEXTURE0); gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+}
+function renderCombined(src, M, slots, curC2w, debug = 0) { // live mesh + fill (existing), then the cache only where the live result is invalid
+  const live = renderFull(src, M, debug);
+  if (slots.length) {
+    drawCacheJs(T.mesh, T.out.tex, M, slots, curC2w);
+    quad(PC.comp, T.out, p => { bindT(p, 'uCache', 0, T.mesh.tex); gl.uniform1f(U(p, 'uDebug'), debug); });
+  }
+  return {live: live.out, comb: slots.length ? read(T.out) : live.out};
+}
+function probeUnionValid(src, M, slots, curC2w) { // the controller's candidate probe: live OR cache at 64 px, one readback
+  drawMesh(src, T.low, M); drawCacheJs(PC.lowCache, 0, M, slots, curC2w);
+  quad(PC.union, PC.lowUnion, p => { bindT(p, 'uA', 0, T.low.tex); bindT(p, 'uB', 1, PC.lowCache.tex); }); gl.activeTexture(gl.TEXTURE0);
+  const b = read(PC.lowUnion); let n = 0; for (let i = 0; i < 64 * PC.lowUnion.h; i++) if (b[i * 4 + 3] > 0) n++; return n / (64 * PC.lowUnion.h);
+}
+
+// ---- measurements
+const isBoxPx = (r, g, b) => isBox(r, g, b);
+function dilateMask(m, r) {
+  const t = new Uint8Array(W * HT), o = new Uint8Array(W * HT);
+  for (let j = 0; j < HT; j++) for (let i = 0; i < W; i++) { let v = 0; for (let d = -r; d <= r && !v; d++) { const ii = i + d; if (ii >= 0 && ii < W && m[j * W + ii]) v = 1; } t[j * W + i] = v; }
+  for (let j = 0; j < HT; j++) for (let i = 0; i < W; i++) { let v = 0; for (let d = -r; d <= r && !v; d++) { const jj = j + d; if (jj >= 0 && jj < HT && t[jj * W + i]) v = 1; } o[j * W + i] = v; }
+  return o;
+}
+function ghostPixels(out, gt, pad = 6) { // valid, box-coloured output pixels with no box within [pad] px in the ray-cast truth: stale box pixels
+  const tm = new Uint8Array(W * HT); for (let i = 0; i < W * HT; i++) if (gt[i * 4 + 3] > 0 && isBox(gt[i * 4], gt[i * 4 + 1], gt[i * 4 + 2])) tm[i] = 1;
+  const dm = dilateMask(tm, pad); let n = 0;
+  for (let i = 0; i < W * HT; i++) if (out[i * 4 + 3] > 0 && isBox(out[i * 4], out[i * 4 + 1], out[i * 4 + 2]) && !dm[i]) n++;
+  return n;
+}
+function filledVsTruth(live, comb, gt) { // cache-filled pixels = valid in comb, invalid in live; colour error vs ray-cast truth at the same virtual pose
+  let n = 0, s = 0, big = 0, st = 0, bigT = 0, changedLive = 0, depthN = 0, depthS = 0;
+  for (let i = 0; i < W * HT; i++) {
+    const k = i * 4;
+    if (live[k + 3] > 0) { if (comb[k] !== live[k] || comb[k + 1] !== live[k + 1] || comb[k + 2] !== live[k + 2] || comb[k + 3] !== live[k + 3]) changedLive++; continue; }
+    if (!(comb[k + 3] > 0)) continue;
+    n++; const e = (Math.abs(comb[k] - gt[k]) + Math.abs(comb[k + 1] - gt[k + 1]) + Math.abs(comb[k + 2] - gt[k + 2])) / 3; s += e; if (e > 40) big++;
+    let et = 1e9; const x = i % W, y = (i / W) | 0; // same colour within one keyframe grid cell (CELLPX) in the truth: separates silhouette placement from a wrong colour
+    for (let dy = -CELLPX; dy <= CELLPX; dy++) for (let dx = -CELLPX; dx <= CELLPX; dx++) { const xx = x + dx, yy = y + dy; if (xx < 0 || yy < 0 || xx >= W || yy >= HT) continue; const q = (yy * W + xx) * 4;
+      et = Math.min(et, (Math.abs(comb[k] - gt[q]) + Math.abs(comb[k + 1] - gt[q + 1]) + Math.abs(comb[k + 2] - gt[q + 2])) / 3); }
+    st += et; if (et > 40) bigT++;
+    if (gt[k + 3] >= 1 && gt[k + 3] <= 254) { depthS += Math.abs(comb[k + 3] - gt[k + 3]); depthN++; }
+  }
+  return {filledPixels: n, rgbMae: n ? +(s / n).toFixed(2) : null, fracOver40: n ? +(big / n).toFixed(4) : null, rgbMaeWithinCell: n ? +(st / n).toFixed(2) : null, fracOver40WithinCell: n ? +(bigT / n).toFixed(4) : null, depthCodeMae: depthN ? +(depthS / depthN).toFixed(2) : null, liveValidPixelsChanged: changedLive};
+}
+function errMap(live, comb, gt) { // evidence picture: live pixels dimmed, cache-filled pixels as drawn, filled pixels whose colour is absent from the truth within one grid cell in magenta
+  const o = new Uint8Array(W * HT * 4);
+  for (let i = 0; i < W * HT; i++) { const k = i * 4, filled = !(live[k + 3] > 0) && comb[k + 3] > 0; o[k + 3] = 255;
+    if (!filled) { const v = comb[k + 3] > 0 ? 0.35 : 0; o[k] = comb[k] * v; o[k + 1] = comb[k + 1] * v; o[k + 2] = comb[k + 2] * v; if (!(comb[k + 3] > 0)) o[k] = 90; continue; }
+    const x = i % W, y = (i / W) | 0; let et = 1e9;
+    for (let dy = -CELLPX; dy <= CELLPX; dy++) for (let dx = -CELLPX; dx <= CELLPX; dx++) { const xx = x + dx, yy = y + dy; if (xx < 0 || yy < 0 || xx >= W || yy >= HT) continue; const q = (yy * W + xx) * 4;
+      et = Math.min(et, (Math.abs(comb[k] - gt[q]) + Math.abs(comb[k + 1] - gt[q + 1]) + Math.abs(comb[k + 2] - gt[q + 2])) / 3); }
+    if (et > 40) { o[k] = 255; o[k + 1] = 0; o[k + 2] = 255; } else { o[k] = comb[k]; o[k + 1] = comb[k + 1]; o[k + 2] = comb[k + 2]; } }
+  return o;
+}
+function sheetN(bufs) {
+  const c = document.createElement('canvas'); c.width = W * bufs.length; c.height = HT; const ctx = c.getContext('2d');
+  bufs.forEach((b, i) => panel(ctx, i * W, b, 'rgb')); return c.toDataURL('image/png').split(',')[1];
+}
+const classify = (r, g, b) => (b - r >= 40 && b - g >= 25) ? 'cache' : (g - r >= 30 && g - b >= 15) ? 'live' : (r - g >= 60 && r - b >= 60) ? 'hole' : 'other';
+
+// ---- scenarios
+const BASE = () => ({pos: [0, 0, 0], ax: axes(30)});
+async function runCache() {
+  await setup(); await setupCache();
+  const R = {note: 'synthetic ray-cast scenes, swiftshader WebGL1; measures only what the scenes contain', keyframe: [KW, KH], obsRequired: 2, tolerance: 'max(0.05 m, 5% z, 1.5 code steps)', cases: {}};
+  const images = {};
+  const base = BASE(), srcAx = base.ax, scB = buildScene('B'), up = worldToCam(srcAx, [0, 1, 0]), pv = [0, 0, -scB.pivotZ];
+  const Pw = [0, 1, 2].map(i => base.pos[i] - scB.pivotZ * srcAx.z[i]);
+  const srcTex = srcTexture(scB.data), S = c2wOf(base);
+
+  // ---------- (a) static scene: gentle movement above/sideways, then the low source view ----------
+  {
+    const P1 = shiftCam(base, [0.10, 0.18, 0], 6), P2 = shiftCam(base, [-0.10, 0.15, 0.04], -6), P3 = shiftCam(base, [0, 0.20, 0.08], 0);
+    const slots = [];
+    const frames = [P1, P2, P3, base];
+    frames.forEach((cam, i) => {
+      const f = cam === base ? {tex: srcTex} : {tex: srcTexture(buildScene('B', cam).data)}, c2w = c2wOf(cam);
+      for (const s of slots) agree(s, c2w, f.tex);                       // 1) agreement pass for existing keyframes (fresh depth)
+      if (cam !== base) slots.unshift(captureKey(f.tex, c2w));           // 2) at most one insertion per frame (newest first)
+    });
+    const st = slotStats(slots);
+    const lift = 8, sol = solve(lift, pv, up), gt = buildScene('B', virtualPose(srcAx, sol.M)).data;
+    const r = renderCombined(srcTex, sol.M, slots, S), rDbg = renderCombined(srcTex, sol.M, slots, S, 2);
+    const liveCov = validFrac(r.live), combCov = validFrac(r.comb);
+    const fv = filledVsTruth(r.live, r.comb, gt);
+    const unconf = [captureKey(srcTexture(buildScene('B', P1).data), c2wOf(P1))];   // one observation only: must draw nothing
+    const rU = renderCombined(srcTex, sol.M, unconf, S);
+    // three-colour coverage debug view: every pixel must equal 0.5 x its normal colour + 0.5 x the tint of its class (live green / cache blue / hole red)
+    const TINT = {live: [26, 204, 51], cache: [26, 102, 242], hole: [230, 26, 26]}, cnt = {live: 0, cache: 0, hole: 0}, okc = {live: 0, cache: 0, hole: 0};
+    for (let i = 0; i < W * HT; i++) {
+      const k = i * 4, cls = !(r.comb[k + 3] > 0) ? 'hole' : r.live[k + 3] > 0 ? 'live' : 'cache'; cnt[cls]++;
+      if ([0, 1, 2].every(c => Math.abs(rDbg.comb[k + c] - (0.5 * r.comb[k + c] + 0.5 * TINT[cls][c])) <= 3)) okc[cls]++;
+    }
+    const debugMatch = Math.min(...['live', 'cache', 'hole'].map(c => cnt[c] ? okc[c] / cnt[c] : 0));
+    const probeCov = probeUnionValid(srcTex, sol.M, slots, S);
+    // epoch change (harness mirror: SurfaceCache.beginFrame is unit tested; here: nothing is drawn after the slots are dropped)
+    const rE = renderCombined(srcTex, sol.M, [], S);
+    R.cases.static = {pose: `source 30 deg pitch, virtual lift ${lift} deg`, keyframeStats: st.map(s => ({conf: +s.conf.toFixed(3), alive: +s.alive.toFixed(3), cmp: +s.cmp.toFixed(3), vio: +s.vio.toFixed(3)})),
+      liveOnlyCoverage: +liveCov.toFixed(4), combinedCoverage: +combCov.toFixed(4), gain: +(combCov - liveCov).toFixed(4), cacheFill: fv,
+      ghostPixels: ghostPixels(r.comb, gt), liveGhostPixels: ghostPixels(r.live, gt), unconfirmedDrawn: validFrac(rU.comb) - validFrac(rU.live),
+      debugClassPixels: cnt, debugClassMatchMin: +debugMatch.toFixed(4), probeUnionCoverage64: +probeCov.toFixed(4), afterEpochClearCoverage: +validFrac(rE.comb).toFixed(4), afterEpochClearEqualsLive: validFrac(rE.comb) === liveCov};
+    images.static_live_combined_truth = sheetN([r.live, r.comb, gt]);
+    images.static_coverage_debug = plain(rDbg.comb); images.static_error_map = plain(errMap(r.live, r.comb, gt));
+    // larger lift (cache translation cap 0.25 allows up to 14.3 deg): same measurement
+    const sol12 = solve(12, pv, up), gt12 = buildScene('B', virtualPose(srcAx, sol12.M)).data;
+    const r12 = renderCombined(srcTex, sol12.M, slots, S);
+    R.cases.static.lift12 = {live: +validFrac(r12.live).toFixed(4), combined: +validFrac(r12.comb).toFixed(4), cacheFill: filledVsTruth(r12.live, r12.comb, gt12), note: 'above the 8.6 deg live cap (0.15): only reachable when the cache raises coverage'};
+    R.maxLiftCache = 2 * Math.asin(0.25 / 2) * 180 / Math.PI;
+  }
+
+  // ---------- (b) moving object: the box is at A while keyframes are taken, then moves to B (nearer). Later poses see A's old place empty ----------
+  {
+    const dzA = -0.27, mk = (cam, opts) => srcTexture(buildScene('B', cam, opts).data);
+    const run = reject => {
+      const P1 = shiftCam(base, [0.10, 0.18, 0], 6), P2 = shiftCam(base, [-0.10, 0.15, 0.04], -6), P3 = shiftCam(base, [0, 0.20, 0.08], 0), P4 = shiftCam(base, [0.06, 0.16, 0.04], 3);
+      const seq = [[P1, {dz: dzA}, true], [P2, {dz: dzA}, true], [P3, {}, true], [P4, {}, false], [base, {}, false]];
+      const slots = [];
+      for (const [cam, o, insert] of seq) {
+        const tex = o.dz === undefined && cam === base ? srcTex : mk(cam, o), c2w = c2wOf(cam);
+        for (const s of slots) agree(s, c2w, tex, reject);
+        if (insert) slots.unshift(captureKey(tex, c2w));
+      }
+      return slots;
+    };
+    const sol = solve(8, pv, up), gt = buildScene('B', virtualPose(srcAx, sol.M)).data;   // truth: box at B
+    const slotsOn = run(1), stOn = slotStats(slotsOn), rOn = renderCombined(srcTex, sol.M, slotsOn, S);
+    const slotsOff = run(0), rOff = renderCombined(srcTex, sol.M, slotsOff, S);
+    R.cases.moving = {note: 'box A = 0.27 m behind B; keyframes K1,K2 saw A, K3 sees B; stale K1/K2 box pixels sit in the live-invalid strip behind B',
+      ghostWithRejection: ghostPixels(rOn.comb, gt), ghostRejectionOff: ghostPixels(rOff.comb, gt), liveOnlyGhost: ghostPixels(rOn.live, gt),
+      coverage: {live: +validFrac(rOn.live).toFixed(4), combinedWithRejection: +validFrac(rOn.comb).toFixed(4), combinedRejectionOff: +validFrac(rOff.comb).toFixed(4)},
+      keyframeStatsWithRejection: stOn.map(s => ({conf: +s.conf.toFixed(3), alive: +s.alive.toFixed(3), vio: +s.vio.toFixed(3), cmp: +s.cmp.toFixed(3)})),
+      cacheFill: filledVsTruth(rOn.live, rOn.comb, gt)};
+    images.moving_rejection_on_off_truth = sheetN([rOn.comb, rOff.comb, gt]); images.moving_error_map = plain(errMap(rOn.live, rOn.comb, gt));
+  }
+
+  // ---------- (b2) large motion: a big object that was in every keyframe is gone -> the free-space share trips the motion gate ----------
+  {
+    const BIG = {box: {hw: 0.45, hd: 0.3, h: 0.5}};
+    const P1 = shiftCam(base, [0.10, 0.18, 0], 6), P2 = shiftCam(base, [-0.10, 0.15, 0.04], -6), slots = [];
+    for (const [cam, o] of [[P1, BIG], [P2, BIG]]) { const tex = srcTexture(buildScene('B', cam, o).data), c2w = c2wOf(cam); for (const s of slots) agree(s, c2w, tex); slots.unshift(captureKey(tex, c2w)); }
+    const goneTex = srcTexture(buildScene('B', base, {none: true}).data); for (const s of slots) agree(s, S, goneTex);
+    const st = slotStats(slots), cmp = st.reduce((a, s) => a + s.cmp, 0), vio = st.reduce((a, s) => a + s.vio, 0);
+    R.cases.largeMotion = {compared: +cmp.toFixed(4), violated: +vio.toFixed(4), violatedShareOfCompared: cmp ? +(vio / cmp).toFixed(3) : 0, gate: 'suppressed when compared >= 0.03 x slots and violated > 25% of compared',
+      suppressed: cmp >= 0.03 * slots.length && vio > 0.25 * cmp};
+  }
+  return {results: R, images};
+}
+
 window.H = {
+  runCache,
   async run() {
     await setup();
     const results = {renderer: info.renderer, maxVertexTextureUnits: info.maxVertexTextureUnits, size: [W, HT], gridLongest: 128, grid: [mesh.nx, mesh.ny], maxLiftDeg: MAXLIFT, cases: {}};

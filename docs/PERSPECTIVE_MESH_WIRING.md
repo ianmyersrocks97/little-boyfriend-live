@@ -59,3 +59,7 @@ Other readable values: `stage.coverage`, `stage.controller.applied/desired/targe
 1. Alpha-0 strips along every depth edge (one-to-two grid cells, 5 px at 128 over 720 px) are by design.
 2. Depth quantisation: the 8% edge rule fires on single 8-bit code steps beyond about 5 m, so far scenes become holes.
 3. `ladder.p95` is CPU-side time including one sync readback, not GPU timer queries.
+
+## Phase 5 addendum (flag `PerspectiveFlags.surfaceCache`, default false)
+`stage.status` gains ` cache k/8 conf C% fill F% mem M MB` (+ ` motion` / ` off-tier` / ` broken: why`) while the flag is on. `QualityLadder` gets a Q3 tier above Q2 (`ladder.setCache`, driven by the flag inside `process`).
+Extra shaders: perspective_{kf,agree,stats,cache,cachecomp,union}. Design, constants and ceilings: docs/PERSPECTIVE_DECISIONS.md "Phase 5". Nothing outside the stage needs wiring except the FrameMeta field (ArCoreSource fills it).

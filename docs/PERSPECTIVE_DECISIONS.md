@@ -72,3 +72,67 @@ Ceiling: 8-bit inverse depth is coarse beyond ~3 m (q = 1.5% of z per metre); up
 - Mesh edge rule also ignores steps <= 1.5 8-bit code steps (0.023 z^2), so far scenes don't shatter into holes on quantisation.
 - Stage holes that the 3x3 fill can't close keep alpha 0 (invalid) but take the original camera pixel, never black.
 - Aperture for coverage = full frame (stricter than the container interior). Feed GlassFilter's hole box if lift is too shy.
+
+## Phase 5: bounded keyframe surface cache (branch w/perspective-cache, flag `PerspectiveFlags.surfaceCache`, default OFF)
+Everything below is UNVERIFIED on a device: JVM unit tests (PerspectiveCacheTest) and the swiftshader WebGL harness (docs/evidence/perspective-cache/)
+only. Synthetic numbers prove only what the ray-cast scenes contain.
+
+### D6 Contract addition: `FrameMeta.depthTimestampNs: Long = 0`
+ARCore depth Image timestamp (0 = none/unknown). ArCoreSource fills it from `img.timestamp` and keeps the last value across `NotYetAvailableException`,
+so repeated depth repeats the timestamp. The cache inserts a keyframe / counts agreement only when it CHANGES. Default 0 keeps every existing caller compiling.
+Caveat: ARCore's dense (AUTOMATIC) depth image is stamped with the frame it was produced for, so on device the stamp may change every frame even though the
+measurement is smoothed/interpolated. Independence is therefore also enforced by time (>= 100 ms between counted observations per keyframe and between agreement passes).
+
+### D7 Representation: rolling KEYFRAME cache drawn with the existing depth mesh (plan 5A "equivalently measured lightweight mesh")
+No voxel-hash/surfels: a keyframe is a 144 x 256 RGBA texture (RGB + 8-bit depth code in alpha, copied from the held frame by one quad pass; depth point-sampled so codes
+never blend), its camera-to-world pose, intrinsics scaled to the small size, timestamp and a per-pixel mask texture (r = confirmations, g = dead). At render each
+keyframe is meshed on the same 128 grid, unprojected with its own intrinsics and projected into the current virtual camera with the live mesh's intrinsics (no zoom
+pumping). Pure bookkeeping (trigger, rate limit, dedupe, TTL, eviction, order, memory math, motion gate) is `PerspectiveCache.kt` (no GL, unit tested); the GL passes are in PerspectiveStage.
+
+### Flow per fresh pose (all bounded, nothing allocates per frame)
+1. `beginFrame`: new `sessionEpoch` (tracking reset / camera switch / pause-resume) or `tracking == false` -> clear everything. `expire`: age > 3 s or keyframe camera > 2.5 m from the pivot.
+2. ONE agreement pass (only on a new depth timestamp, at most every 100 ms): each keyframe pixel is reprojected into the CURRENT camera and compared with the current depth
+   (`perspective_agree.frag`, Kotlin twin `Agreement`). Tolerance max(0.05 m, 5% z, 1.5 code steps). Agree -> +1 confirmation. A 2 KB stats readback gives confirmed / alive / violated shares per keyframe.
+3. At most ONE insertion (>= 5 cm or >= 3 deg since the last keyframe, or central valid share +10 points; >= 400 ms apart; never twice for one depth timestamp; never while motion-muted).
+   Insertion happens after the agreement pass, so a keyframe never confirms itself.
+4. Draw: live mesh + tiny-hole fill exactly as before. Then up to 8 keyframe meshes (best first: newest / smallest pose delta; a 1 cm per rank depth bias makes later keyframes win only when clearly nearer,
+   no averaging) are drawn into the spare mesh target with depth test, and every fragment is DROPPED where the live result is already valid. A composite pass writes only those cache pixels over the live result.
+   So the cache never draws over, in front of or through a live pixel. Coverage debug view: live green / cache blue / hole red (validity view: cache counts as green).
+5. Controller: the candidate probe is live OR cache at 64 px (union pass, one readback), so `LiftController` sees COMBINED coverage with the same enter/stay thresholds.
+   While the cache backs the view (flag on, Q3, not muted, >= 1 confirmed keyframe) the stage uses `VirtualCamera(0.25)` (max 14.3 deg) instead of 0.15 (8.6 deg); the candidate must still pass
+   98% / 95% combined coverage and no central hole, otherwise the controller falls back below the old cap. Pitch + lift <= 52 deg unchanged.
+6. Ladder: `QualityLadder.setCache(true)` adds Q3 above Q2. Step down on thermal or p95 over budget: Q3 -> Q2 (cache off, live mesh) -> Q2 96 -> 64 -> Q1 depth-only -> (stage off) legacy camera.
+   Step up one tier per 4 s cooldown with headroom. Thermal goes straight to Q1; toggling the flag never lifts a ladder that sits at Q1. The cache is cleared whenever the tier is not Q3.
+7. Any cache GL failure disables the cache only (`cache ... broken: <why>` in Diag) and the live mesh continues. Flag off frees all cache GL objects.
+
+### Constants (CacheConst) and ceilings
+| Item | Value | Plan range |
+|---|---|---|
+| slots | 8 | 4-8 |
+| TTL | 3000 ms | 2-5 s |
+| insertion | >= 5 cm / >= 3 deg / +10 pt central coverage; >= 400 ms apart | 5-10 cm, 3-5 deg, 1-3 per s |
+| observations before a pixel is drawn | 2 (capture + 1 later agreement) | 2-3 |
+| distance eviction | keyframe camera > 2.5 m from pivot | 2-3 m |
+| motion gate | > 25% of compared pixels violate free space (with >= 3% of the keyframe compared) -> no cache draw/insert | e.g. 25% |
+| keyframe size | 144 x 256 at 1080 x 1920 (longest side 256) | |
+| memory | 3.5 MiB total at 1080 x 1920 (8 x (keyframe + 2 mask RGBA + 256 B meta) + stats + 3 probe targets); hard cap 32 MiB asserted in `initCacheSizing` and on every slot allocation, slot count shrinks to fit | <= 32 MB |
+
+Deliberate departures / ceilings:
+- **A NEARER current surface does not invalidate a keyframe pixel.** The plan text says "nearer or farther". Reprojected into the current view, the exact pixels a disocclusion fill needs
+  (table behind a box) lie BEHIND the live box, i.e. the current surface is nearer; invalidating them would delete the whole benefit. Only a FARTHER current surface (free-space violation: the view sees through
+  where the keyframe saw a surface) kills a pixel, permanently. Nearer = occluded = no evidence.
+- Consequence: a stale object that is hidden from the current source view cannot be disproved by that frame. It is disproved by the next pose that sees its old place (harness (b) models this with
+  two more poses) and in the worst case lives until the 3 s TTL. Stale pixels can only ever show inside live-invalid pixels.
+- Dense (smoothed) depth only, no raw depth/confidence channel: confirmations are depth agreement, not independent sensor measurements.
+- No surfel merging / normals / voxel weights: a keyframe is either drawn or not; incompatible keyframes are never blended (nearest wins, earlier rank wins ties).
+- Keyframe resolution (one texel = 7.5 px at 1080 x 1920) plus the mesh edge rule leave a one-grid-cell halo at depth edges; where the box moved since the keyframe the halo shows the old table instead of the box edge (harness: ~9% of cache-filled pixels).
+- Agreement + stats readback <= 10 Hz (one 2 KB readback), probe union adds one readback per candidate (same count as before); diag `fill%` is measured every 16th frame (one extra 64 px readback).
+- Keyframe insertion "coverage improved" uses the central valid share from the pivot readback, so it only fires while `virtualLift` is on.
+
+### Harness (tools/perspective-harness, swiftshader/ANGLE WebGL1; evidence in docs/evidence/perspective-cache/)
+Existing 41 mesh checks unchanged and passing; 15 cache checks added. Static scene (raised/sideways keyframes, then the low source view, lift 8 deg): combined coverage 93.08% -> 98.91% (live-only vs live+cache at the same virtual pose),
+13,428 cache-filled pixels, same colour as ray-cast truth within one 5 px grid cell (MAE 3.4, 3.7% over 40), 0 live pixels changed, 0 stale box pixels, a keyframe with one observation draws nothing, probe union within 2 points of the full render.
+Moving box (keyframes saw it 0.27 m farther back): 2176 ghost pixels with rejection OFF (control), 0 with rejection; the large-motion case trips the 25% gate (61% of compared pixels violated).
+Epoch/TTL/eviction/dedupe/rate limits are Kotlin unit tests (the harness only mirrors "dropped keyframes draw nothing").
+Not covered: depth noise and holes, real ARCore pose drift, thermals/timing (p95 unmeasured), the Kotlin GL passes themselves (only their shaders run in the harness), anything on a Pixel 10. Gate 5 therefore stays UNVERIFIED;
+the flag stays OFF until a device run shows gain without ghosts.

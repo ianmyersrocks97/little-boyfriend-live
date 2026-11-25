@@ -1,0 +1,255 @@
+{
+  "note": "synthetic ray-cast scenes, swiftshader WebGL1; measures only what the scenes contain",
+  "keyframe": [
+    144,
+    256
+  ],
+  "obsRequired": 2,
+  "tolerance": "max(0.05 m, 5% z, 1.5 code steps)",
+  "cases": {
+    "static": {
+      "pose": "source 30 deg pitch, virtual lift 8 deg",
+      "keyframeStats": [
+        {
+          "conf": 0.69,
+          "alive": 1,
+          "cmp": 0.69,
+          "vio": 0
+        },
+        {
+          "conf": 0.917,
+          "alive": 0.999,
+          "cmp": 0.715,
+          "vio": 0
+        },
+        {
+          "conf": 0.928,
+          "alive": 1,
+          "cmp": 0.697,
+          "vio": 0
+        }
+      ],
+      "liveOnlyCoverage": 0.9308,
+      "combinedCoverage": 0.9891,
+      "gain": 0.0583,
+      "cacheFill": {
+        "filledPixels": 13428,
+        "rgbMae": 11.38,
+        "fracOver40": 0.1162,
+        "rgbMaeWithinCell": 3.44,
+        "fracOver40WithinCell": 0.0375,
+        "depthCodeMae": 1.82,
+        "liveValidPixelsChanged": 0
+      },
+      "ghostPixels": 0,
+      "liveGhostPixels": 0,
+      "unconfirmedDrawn": 0,
+      "debugClassPixels": {
+        "live": 214460,
+        "cache": 13428,
+        "hole": 2512
+      },
+      "debugClassMatchMin": 1,
+      "probeUnionCoverage64": 0.9901,
+      "afterEpochClearCoverage": 0.9308,
+      "afterEpochClearEqualsLive": true,
+      "lift12": {
+        "live": 0.9316,
+        "combined": 0.9886,
+        "cacheFill": {
+          "filledPixels": 13128,
+          "rgbMae": 11.49,
+          "fracOver40": 0.1162,
+          "rgbMaeWithinCell": 3.52,
+          "fracOver40WithinCell": 0.0363,
+          "depthCodeMae": 1.86,
+          "liveValidPixelsChanged": 0
+        },
+        "note": "above the 8.6 deg live cap (0.15): only reachable when the cache raises coverage"
+      }
+    },
+    "moving": {
+      "note": "box A = 0.27 m behind B; keyframes K1,K2 saw A, K3 sees B; stale K1/K2 box pixels sit in the live-invalid strip behind B",
+      "ghostWithRejection": 0,
+      "ghostRejectionOff": 2176,
+      "liveOnlyGhost": 0,
+      "coverage": {
+        "live": 0.9308,
+        "combinedWithRejection": 0.9937,
+        "combinedRejectionOff": 0.9937
+      },
+      "keyframeStatsWithRejection": [
+        {
+          "conf": 0.89,
+          "alive": 1,
+          "vio": 0,
+          "cmp": 0.69
+        },
+        {
+          "conf": 0.797,
+          "alive": 0.966,
+          "vio": 0,
+          "cmp": 0.606
+        },
+        {
+          "conf": 0.92,
+          "alive": 0.952,
+          "vio": 0,
+          "cmp": 0.584
+        }
+      ],
+      "cacheFill": {
+        "filledPixels": 14478,
+        "rgbMae": 22.25,
+        "fracOver40": 0.2432,
+        "rgbMaeWithinCell": 8.1,
+        "fracOver40WithinCell": 0.0935,
+        "depthCodeMae": 4,
+        "liveValidPixelsChanged": 0
+      }
+    },
+    "largeMotion": {
+      "compared": 0.9983,
+      "violated": 0.6087,
+      "violatedShareOfCompared": 0.61,
+      "gate": "suppressed when compared >= 0.03 x slots and violated > 25% of compared",
+      "suppressed": true
+    }
+  },
+  "maxLiftCache": 14.361511562916563,
+  "checks": [
+    {
+      "name": "cache static: combined coverage > live-only at the same lifted pose (>= +0.5 points)",
+      "ok": true,
+      "detail": [
+        0.9308,
+        0.9891
+      ]
+    },
+    {
+      "name": "cache static: cache fills >= 300 px",
+      "ok": true,
+      "detail": 13428
+    },
+    {
+      "name": "cache static: filled pixels match ray-cast truth (same colour within one 5 px grid cell: MAE <= 6, <= 5% over 40)",
+      "ok": true,
+      "detail": {
+        "filledPixels": 13428,
+        "rgbMae": 11.38,
+        "fracOver40": 0.1162,
+        "rgbMaeWithinCell": 3.44,
+        "fracOver40WithinCell": 0.0375,
+        "depthCodeMae": 1.82,
+        "liveValidPixelsChanged": 0
+      }
+    },
+    {
+      "name": "cache static: valid live pixels are never touched",
+      "ok": true,
+      "detail": 0
+    },
+    {
+      "name": "cache static: no stale box pixels (ghost <= 10 px)",
+      "ok": true,
+      "detail": 0
+    },
+    {
+      "name": "cache static: a keyframe with one observation draws nothing",
+      "ok": true,
+      "detail": 0
+    },
+    {
+      "name": "cache static: coverage debug view shows live, cache and hole in three colours",
+      "ok": true,
+      "detail": [
+        {
+          "live": 214460,
+          "cache": 13428,
+          "hole": 2512
+        },
+        1
+      ]
+    },
+    {
+      "name": "cache static: controller probe (live OR cache, 64 px) agrees with the full render within 2 points",
+      "ok": true,
+      "detail": [
+        0.9901,
+        0.9891
+      ]
+    },
+    {
+      "name": "cache static: epoch change (cache dropped) renders exactly the live result",
+      "ok": true,
+      "detail": 0.9308
+    },
+    {
+      "name": "cache static: at 12 deg (above the 0.15 cap) cache still adds coverage with correct colours",
+      "ok": true,
+      "detail": {
+        "live": 0.9316,
+        "combined": 0.9886,
+        "cacheFill": {
+          "filledPixels": 13128,
+          "rgbMae": 11.49,
+          "fracOver40": 0.1162,
+          "rgbMaeWithinCell": 3.52,
+          "fracOver40WithinCell": 0.0363,
+          "depthCodeMae": 1.86,
+          "liveValidPixelsChanged": 0
+        },
+        "note": "above the 8.6 deg live cap (0.15): only reachable when the cache raises coverage"
+      }
+    },
+    {
+      "name": "cache moving: rejection OFF control shows a ghost (>= 100 px), so the test discriminates",
+      "ok": true,
+      "detail": 2176
+    },
+    {
+      "name": "cache moving: no ghost with rejection (<= 10 px)",
+      "ok": true,
+      "detail": [
+        0,
+        0
+      ]
+    },
+    {
+      "name": "cache moving: live-only has no ghost either",
+      "ok": true,
+      "detail": 0
+    },
+    {
+      "name": "cache moving: the strip is still filled by the correct (non-stale) keyframe (within-cell MAE <= 10, <= 12% over 40)",
+      "ok": true,
+      "detail": [
+        {
+          "live": 0.9308,
+          "combinedWithRejection": 0.9937,
+          "combinedRejectionOff": 0.9937
+        },
+        {
+          "filledPixels": 14478,
+          "rgbMae": 22.25,
+          "fracOver40": 0.2432,
+          "rgbMaeWithinCell": 8.1,
+          "fracOver40WithinCell": 0.0935,
+          "depthCodeMae": 4,
+          "liveValidPixelsChanged": 0
+        }
+      ]
+    },
+    {
+      "name": "cache large motion: free-space share trips the motion gate (> 25%)",
+      "ok": true,
+      "detail": {
+        "compared": 0.9983,
+        "violated": 0.6087,
+        "violatedShareOfCompared": 0.61,
+        "gate": "suppressed when compared >= 0.03 x slots and violated > 25% of compared",
+        "suppressed": true
+      }
+    }
+  ]
+}
