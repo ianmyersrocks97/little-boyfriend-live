@@ -2,7 +2,7 @@
 precision highp float;
 #endif
 // Toy Bricks (single pass): one plastic stud brick per cell of a frame-anchored grid. Colour = area-averaged source mapped to the
-// nearest colour of a fixed toy-plastic palette (17 colours); brick seam + upper-left bevel, round stud with drop shadow,
+// nearest colour of a fixed toy-plastic palette (21 colours); brick seam + upper-left bevel, round stud with drop shadow,
 // rim light/shade and a small specular dot. Reference: photo-art-filters-android lego_bricks.frag (stud / rim structure); rewritten.
 uniform sampler2D uSrc;
 uniform vec2 uSize;
@@ -16,7 +16,7 @@ vec3 pal(vec3 c) {
   PC(0.80, 0.10, 0.12) PC(0.96, 0.46, 0.08) PC(0.98, 0.80, 0.10) PC(0.64, 0.78, 0.12)   // red, orange, yellow, lime
   PC(0.10, 0.55, 0.22) PC(0.05, 0.30, 0.18) PC(0.10, 0.30, 0.75) PC(0.35, 0.65, 0.90)   // green, dark green, blue, sky
   PC(0.45, 0.22, 0.60) PC(0.93, 0.45, 0.62) PC(0.82, 0.66, 0.42) PC(0.38, 0.22, 0.12)   // purple, pink, tan, brown
-  PC(0.80, 0.50, 0.36)                                                                   // warm skin tan
+  PC(0.58, 0.34, 0.22) PC(0.27, 0.16, 0.11) PC(0.93, 0.76, 0.62) PC(0.70, 0.43, 0.29) PC(0.80, 0.50, 0.36)                                                                   // warm skin tan
   return best;
 }
 void main() {
@@ -27,7 +27,7 @@ void main() {
   vec2 ctr = (c + 0.5) / grid, q = 0.3 / grid;
   vec3 s = 0.28 * texture2D(uSrc, ctr).rgb + 0.18 * (texture2D(uSrc, ctr + vec2(q.x, q.y)).rgb + texture2D(uSrc, ctr + vec2(-q.x, q.y)).rgb
          + texture2D(uSrc, ctr + vec2(q.x, -q.y)).rgb + texture2D(uSrc, ctr + vec2(-q.x, -q.y)).rgb);
-  vec3 base = pal(saturate3((s - 0.5) * 1.12 + 0.5, 1.25));
+  vec3 base = pal(saturate3((s - 0.5) * 1.12 + 0.5, 1.2) + (hash22(c + vec2(2.0, 6.0)).x - 0.5) * 0.05);   // +-2.5% fixed per-cell dither so smooth ramps break into mixed bricks
   vec2 L = normalize(vec2(-1.0, 1.0));               // light from the upper left (uv y up)
   float aa = 0.8 / BR;
   vec2 a = abs(f);
@@ -35,7 +35,7 @@ void main() {
   float rimB = 1.0 - smoothstep(0.0, 0.08, edge);
   float sideB = clamp((-f.x + f.y) * 1.5, -1.0, 1.0);
   vec3 col = base * (1.0 + 0.20 * rimB * sideB);
-  col *= 0.70 + 0.30 * smoothstep(0.0, 0.05, edge);   // seam between bricks
+  col *= 0.62 + 0.38 * smoothstep(0.0, 0.05, edge);   // seam between bricks
   // stud: shadow on the brick top, then the cylinder wall (rim light / shade) and its top face
   float dd = length(f);
   float shadow = 1.0 - smoothstep(0.29, 0.29 + 0.07, length(f - vec2(0.06, -0.06)));

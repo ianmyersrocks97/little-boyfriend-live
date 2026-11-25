@@ -24,6 +24,7 @@ M = [
  ("knit", "Knitted", "candidate", [{"frag": "knit.glsl", "scale": 1.0}], []),
  ("toy_bricks", "Toy Bricks", "candidate", [{"frag": "toy_bricks.glsl", "scale": 1.0}], []),
  ("wax_crayon", "Crayon", "candidate", base + [{"frag": "wax_crayon.glsl", "scale": 1.0}], ["textures/paper_tooth.png"]),
+ ("linocut", "Linocut", "candidate", base + [{"frag": "linocut.glsl", "scale": 1.0}], ["textures/paper_tooth.png"]),
 ]
 import sys
 reg = {"schema": 1, "version": "m1", "materials": [dict(id=i, name=n, status=s, passes=p, textures=t) for i, n, s, p, t in M]}

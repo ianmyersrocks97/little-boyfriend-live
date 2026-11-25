@@ -31,8 +31,8 @@ void main() {
   vec3 col = mix(paper, mix(paper, c, 0.45) * (0.96 + 0.06 * tooth), smoothstep(0.10, 0.40, cover));   // thin wax tint
   col = mix(col, wax, smoothstep(0.35, 0.80, cover));
   // bold soft outline: sobel of the flattened base, wide ring, broken up by the paper tooth like a pressed crayon edge
-  vec2 g = sobelLuma(uPass1, vUv, 2.8 * uRef / uSize);
-  float e = smoothstep(0.07, 0.30, length(g)) * (0.62 + 0.55 * tooth);
-  col = mix(col, c * 0.28 + 0.03, clamp(e, 0.0, 0.92));
+  vec2 g = sobelLuma(uPass1, vUv, 2.4 * uRef / uSize);
+  float e = smoothstep(0.14, 0.42, length(g)) * (0.62 + 0.55 * tooth);
+  col = mix(col, c * 0.28 + 0.03, clamp(e, 0.0, 0.85));
   gl_FragColor = vec4(clamp(col, 0.0, 1.0), 1.0);
 }

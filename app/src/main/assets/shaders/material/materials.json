@@ -345,6 +345,28 @@
    "textures": [
     "textures/paper_tooth.png"
    ]
+  },
+  {
+   "id": "linocut",
+   "name": "Linocut",
+   "status": "candidate",
+   "passes": [
+    {
+     "frag": "base_h.glsl",
+     "scale": 0.5
+    },
+    {
+     "frag": "base_v.glsl",
+     "scale": 0.5
+    },
+    {
+     "frag": "linocut.glsl",
+     "scale": 1.0
+    }
+   ],
+   "textures": [
+    "textures/paper_tooth.png"
+   ]
   }
  ]
 }

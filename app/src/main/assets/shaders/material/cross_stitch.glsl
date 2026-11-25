@@ -9,7 +9,7 @@ uniform sampler2D uSrc;
 uniform vec2 uSize;
 uniform float uRef;
 varying vec2 vUv;
-const float CELL = 18.0;   // ref px per stitch
+const float CELL = 26.0;   // ref px per stitch
 void main() {
   vec2 grid = uSize / (CELL * uRef);
   vec2 p = vUv * grid;
@@ -20,7 +20,7 @@ void main() {
          + texture2D(uSrc, ctr + vec2(q.x, -q.y)).rgb + texture2D(uSrc, ctr + vec2(-q.x, -q.y)).rgb);
   vec3 th = saturate3(s, 1.3);
   th = vec3(softQuant(th.r, 5.0, 0.2), softQuant(th.g, 5.0, 0.2), softQuant(th.b, 5.0, 0.2));
-  th = clamp(th * 0.92 + 0.04, 0.0, 1.0);
+  th = clamp(th * 0.96 + 0.03, 0.0, 1.0);
   // Aida cloth: cream, coarse over/under weave, dark holes at the cell corners
   vec3 cloth = vec3(0.94, 0.91, 0.83);
   cloth *= 0.93 + 0.07 * sin(f.x * 12.566) * sin(f.y * 12.566);
@@ -28,10 +28,10 @@ void main() {
   cloth *= 0.90 + 0.10 * smoothstep(0.0, 0.10, min(ed.x, ed.y));
   cloth *= 1.0 - 0.5 * (1.0 - smoothstep(0.05, 0.17, length(ed)));
   float aa = 0.7 / CELL;
-  float r = 0.17;
-  float d1 = sdSeg(f, vec2(0.14, 0.14), vec2(0.86, 0.86));      // '/' (top stitch)
-  float d2 = sdSeg(f, vec2(0.14, 0.86), vec2(0.86, 0.14));      // '\' (under)
-  float skip = smoothstep(0.80, 0.93, luma(s));                   // bright source: bare cloth
+  float r = 0.20;
+  float d1 = sdSeg(f, vec2(0.16, 0.16), vec2(0.84, 0.84));      // '/' (top stitch)
+  float d2 = sdSeg(f, vec2(0.16, 0.84), vec2(0.84, 0.16));      // '\' (under)
+  float skip = smoothstep(0.84, 0.91, luma(s));                   // bright source: bare cloth
   float m1 = (1.0 - smoothstep(r - aa, r + aa, d1)) * (1.0 - skip);
   float m2 = (1.0 - smoothstep(r - aa, r + aa, d2)) * (1.0 - skip);
   float t1 = (f.x + f.y) * 0.7071, t2 = (f.x - f.y) * 0.7071;
