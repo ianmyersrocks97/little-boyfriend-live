@@ -1,0 +1,40 @@
+fixtures ['black', 'ramp', 'hline', 'vline', 'diag_up', 'diag_down', 'patch', 'aa_up', 'aa_down'] cell 5 8 grid 144 160
+PASS shader RAMP == sidecar ramp length (14)
+PASS mosaic atlas constants == sidecar
+PASS mosaic atlas cell == sidecar
+PASS atlas ramp: space first, coverage strictly monotonic
+PASS atlas glyph 0 coverage 0.000 inside gutter
+PASS atlas glyph 5 coverage 0.168 inside gutter
+PASS atlas glyph 13 coverage 0.417 inside gutter
+PASS atlas glyph 14 coverage 0.122 inside gutter
+PASS atlas glyph 16 coverage 0.268 inside gutter
+PASS black: grid 144x160 == ref
+PASS black: glyph ids vs CPU reference 100.00% of 23040 cells equal (>=99.5%)
+PASS ramp: grid 144x160 == ref
+PASS ramp: glyph ids vs CPU reference 100.00% of 23040 cells equal (>=99.5%)
+PASS hline: grid 144x160 == ref
+PASS hline: glyph ids vs CPU reference 100.00% of 23040 cells equal (>=99.5%)
+PASS vline: grid 144x160 == ref
+PASS vline: glyph ids vs CPU reference 100.00% of 23040 cells equal (>=99.5%)
+PASS diag_up: grid 144x160 == ref
+PASS diag_up: glyph ids vs CPU reference 100.00% of 23040 cells equal (>=99.5%)
+PASS diag_down: grid 144x160 == ref
+PASS diag_down: glyph ids vs CPU reference 100.00% of 23040 cells equal (>=99.5%)
+PASS patch: grid 144x160 == ref
+PASS patch: glyph ids vs CPU reference 100.00% of 23040 cells equal (>=99.5%)
+PASS black: all cells blank
+PASS black: final pixels black
+PASS ramp: ids monotonic along the gray ramp (0..13)
+PASS ramp: measured cell ink vs atlas coverage, 135 cells, max abs err 0.019 (<0.06; 5x8 px cells resample a 22x34 glyph)
+PASS diag_up: '/' cells (246) draw ink top-right/bottom-left (not mirrored)
+PASS diag_down: '\' cells (246) draw ink top-left/bottom-right
+PASS diag_up: no '\' in / glyph (diagonals not flipped)
+PASS diag_down: no '/' in \ glyph (diagonals not flipped)
+PASS hline: '-' glyphs only (288 cells)
+PASS vline: '|' glyphs only (320 cells)
+PASS aa_up: non-aligned line -> 216 correct diagonal glyphs vs 0 wrong
+PASS aa_down: non-aligned line -> 218 correct diagonal glyphs vs 0 wrong
+PASS patch: foreground hue 14.9 deg vs source 15.0 (cells 400)
+PASS patch: final bright pixels hue p95 off by 0.3 deg (20010 px)
+RESULT ALL PASS
+ 

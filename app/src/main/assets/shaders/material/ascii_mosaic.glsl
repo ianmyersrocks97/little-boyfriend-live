@@ -9,7 +9,7 @@ uniform sampler2D uTex0;    // glyph atlas (R = ink), row 0 at the top of the PN
 uniform vec2 uCell;
 uniform vec2 uGrid;
 varying vec2 vUv;
-const float BG_TINT = 0.035;
+const float BG_TINT = 0.05;
 // atlas layout, must equal tools/materials/ascii_atlas.json (checked by tools/materials/ascii_ref.py)
 const float ATLAS = 256.0;
 const vec2 ATLAS_CELL = vec2(24.0, 36.0);

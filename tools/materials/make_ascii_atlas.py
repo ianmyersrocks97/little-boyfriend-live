@@ -10,7 +10,7 @@ from PIL import Image, ImageDraw, ImageFont
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.abspath(os.path.join(HERE, '..', '..'))
-FONT = os.path.join(HERE, 'fonts', 'JetBrainsMono-Regular.ttf')
+FONT = os.path.join(HERE, 'fonts', 'JetBrainsMono-Bold.ttf')
 PNG = os.path.join(ROOT, 'app/src/main/assets/shaders/material/textures/atlas_ascii.png')
 SIDE = os.path.join(HERE, 'ascii_atlas.json')
 SIZE, CELL_W, CELL_H, COLS, GUT = 256, 24, 36, 10, 1
@@ -43,7 +43,7 @@ def render(ch, font, fit=None):
 def coverage(im): return sum(im.tobytes()) / (255.0 * CW * CH)
 
 def main():
-    font = ImageFont.truetype(FONT, 33 * SS)               # advance 0.6 em ~ 20 px of the 22 px content width
+    font = ImageFont.truetype(FONT, 36 * SS)               # advance 0.6 em ~ 20 px of the 22 px content width
     cand = {}
     for ch in ' ' + string.digits + string.ascii_letters + string.punctuation:
         if ch in EDGES: continue
@@ -65,7 +65,7 @@ def main():
         atlas.paste(g, ((i % COLS) * CELL_W + GUT, (i // COLS) * CELL_H + GUT))
     os.makedirs(os.path.dirname(PNG), exist_ok=True)
     atlas.convert('RGBA').save(PNG, optimize=True)
-    json.dump({'font': 'JetBrains Mono Regular v2.304 (OFL 1.1)', 'size': SIZE, 'cellW': CELL_W, 'cellH': CELL_H, 'cols': COLS, 'gutter': GUT,
+    json.dump({'font': 'JetBrains Mono Bold v2.304 (OFL 1.1)', 'size': SIZE, 'cellW': CELL_W, 'cellH': CELL_H, 'cols': COLS, 'gutter': GUT,
                'ramp': ramp, 'rampCoverage': [round(cand[c][1], 4) for c in ramp], 'edges': EDGES,
                'edgeCoverage': [round(coverage(e), 4) for e in edge]}, open(SIDE, 'w'), indent=1)
     print('ramp', repr(''.join(ramp)), [round(cand[c][1], 3) for c in ramp], '->', PNG)

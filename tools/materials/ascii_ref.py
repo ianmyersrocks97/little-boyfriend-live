@@ -133,7 +133,7 @@ def cmd_check(d):
         if i == 0 or i >= N: continue
         px = im[5 * ch:(5 + 1) * ch, q * cw:(q + 1) * cw].mean()
         f = fg[5, q, 0] / 255 if fg.shape[-1] else 0
-        bgl = 0.035 * (q / (ids.shape[1] - 1)) ; mean_ink = (px - bgl) / max(f - bgl, 1e-3)
+        bgl = 0.05 * (q / (ids.shape[1] - 1)) ; mean_ink = (px - bgl) / max(f - bgl, 1e-3)
         errs.append((i, mean_ink - cov[i]))
     mx = max(abs(e) for _, e in errs)
     ok(len(errs) >= N - 3 and mx < 0.06, f'ramp: measured cell ink vs atlas coverage, {len(errs)} cells, max abs err {mx:.3f} (<0.06; 5x8 px cells resample a 22x34 glyph)')
