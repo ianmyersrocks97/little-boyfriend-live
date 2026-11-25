@@ -1,5 +1,5 @@
 {
- "generated": "2026-11-24T23:47:42.359Z",
+ "generated": "2026-11-25T00:30:20.925Z",
  "registryVersion": "m1",
  "gl": {
   "renderer1": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)",
@@ -13,7 +13,7 @@
    "base_h.glsl": "ok",
    "base_v.glsl": "ok",
    "anime_cel.glsl": "ok",
-   "graphite_blur.glsl": "ok",
+   "graphite_blur2.glsl": "ok",
    "graphite.glsl": "ok",
    "soft_pixel.glsl": "ok",
    "strong_h.glsl": "ok",
@@ -23,6 +23,7 @@
    "paper_cutout.glsl": "ok",
    "printed_comic.glsl": "ok",
    "gouache.glsl": "ok",
+   "graphite_blur.glsl": "ok",
    "crosshatch_ink.glsl": "ok",
    "watercolor.glsl": "ok",
    "kuwahara.glsl": "ok",
@@ -32,7 +33,7 @@
    "base_h.glsl": "ok",
    "base_v.glsl": "ok",
    "anime_cel.glsl": "ok",
-   "graphite_blur.glsl": "ok",
+   "graphite_blur2.glsl": "ok",
    "graphite.glsl": "ok",
    "soft_pixel.glsl": "ok",
    "strong_h.glsl": "ok",
@@ -42,6 +43,7 @@
    "paper_cutout.glsl": "ok",
    "printed_comic.glsl": "ok",
    "gouache.glsl": "ok",
+   "graphite_blur.glsl": "ok",
    "crosshatch_ink.glsl": "ok",
    "watercolor.glsl": "ok",
    "kuwahara.glsl": "ok",
@@ -80,69 +82,69 @@
  },
  "timing1080": {
   "anime_cel": {
-   "median": 83.6,
-   "p95": 90.9,
-   "min": 67.4,
+   "median": 69.9,
+   "p95": 72.9,
+   "min": 66.1,
    "kind": "wall(gl.finish+readPixels)"
   },
   "graphite": {
-   "median": 108.1,
-   "p95": 115.7,
-   "min": 82.2,
+   "median": 131.5,
+   "p95": 135.8,
+   "min": 110.5,
    "kind": "wall(gl.finish+readPixels)"
   },
   "soft_pixel": {
-   "median": 70.4,
-   "p95": 77.1,
-   "min": 51.7,
+   "median": 40.5,
+   "p95": 42.2,
+   "min": 29.9,
    "kind": "wall(gl.finish+readPixels)"
   },
   "clay": {
-   "median": 183.1,
-   "p95": 194.3,
-   "min": 127.7,
+   "median": 157.1,
+   "p95": 162.2,
+   "min": 124.9,
    "kind": "wall(gl.finish+readPixels)"
   },
   "felt": {
-   "median": 185.9,
-   "p95": 195.6,
-   "min": 114.8,
+   "median": 156.8,
+   "p95": 164,
+   "min": 116.6,
    "kind": "wall(gl.finish+readPixels)"
   },
   "paper_cutout": {
-   "median": 71.5,
-   "p95": 79.5,
-   "min": 61.8,
+   "median": 65.6,
+   "p95": 67.4,
+   "min": 52.1,
    "kind": "wall(gl.finish+readPixels)"
   },
   "printed_comic": {
-   "median": 126.9,
-   "p95": 132.9,
-   "min": 85.3,
+   "median": 107.6,
+   "p95": 113.6,
+   "min": 101.3,
    "kind": "wall(gl.finish+readPixels)"
   },
   "gouache": {
-   "median": 118.1,
-   "p95": 126.3,
-   "min": 95.9,
+   "median": 97.4,
+   "p95": 106.5,
+   "min": 72.2,
    "kind": "wall(gl.finish+readPixels)"
   },
   "crosshatch_ink": {
-   "median": 105.7,
-   "p95": 110.9,
-   "min": 76.2,
+   "median": 88.4,
+   "p95": 92.3,
+   "min": 60.1,
    "kind": "wall(gl.finish+readPixels)"
   },
   "watercolor": {
-   "median": 144.1,
-   "p95": 148.7,
-   "min": 119.1,
+   "median": 122.5,
+   "p95": 126.6,
+   "min": 98.3,
    "kind": "wall(gl.finish+readPixels)"
   },
   "kuwahara_oil": {
-   "median": 246.6,
-   "p95": 259.5,
-   "min": 138.6,
+   "median": 201.2,
+   "p95": 207.6,
+   "min": 154.5,
    "kind": "wall(gl.finish+readPixels)"
   }
  },
@@ -206,12 +208,12 @@
      "ratioVsSource": 0.79
     },
     "graphite": {
-     "flicker": 0.484,
-     "ratioVsSource": 1.61
+     "flicker": 0.305,
+     "ratioVsSource": 1.01
     },
     "soft_pixel": {
-     "flicker": 0.228,
-     "ratioVsSource": 0.76
+     "flicker": 0.256,
+     "ratioVsSource": 0.85
     },
     "clay": {
      "flicker": 0.186,
@@ -222,8 +224,8 @@
      "ratioVsSource": 0.64
     },
     "paper_cutout": {
-     "flicker": 0.23,
-     "ratioVsSource": 0.76
+     "flicker": 0.249,
+     "ratioVsSource": 0.83
     },
     "printed_comic": {
      "flicker": 0.159,
@@ -256,12 +258,12 @@
      "ratioVsSource": 0.25
     },
     "graphite": {
-     "flicker": 2.225,
-     "ratioVsSource": 0.8
+     "flicker": 0.302,
+     "ratioVsSource": 0.11
     },
     "soft_pixel": {
-     "flicker": 0.63,
-     "ratioVsSource": 0.23
+     "flicker": 0.754,
+     "ratioVsSource": 0.27
     },
     "clay": {
      "flicker": 0.37,
@@ -272,8 +274,8 @@
      "ratioVsSource": 0.18
     },
     "paper_cutout": {
-     "flicker": 0.671,
-     "ratioVsSource": 0.24
+     "flicker": 0.82,
+     "ratioVsSource": 0.29
     },
     "printed_comic": {
      "flicker": 0.684,
@@ -306,12 +308,12 @@
      "ratioVsSource": 0.19
     },
     "graphite": {
-     "flicker": 5.156,
-     "ratioVsSource": 0.77
+     "flicker": 0.496,
+     "ratioVsSource": 0.07
     },
     "soft_pixel": {
-     "flicker": 1.576,
-     "ratioVsSource": 0.24
+     "flicker": 1.56,
+     "ratioVsSource": 0.23
     },
     "clay": {
      "flicker": 0.735,
@@ -322,8 +324,8 @@
      "ratioVsSource": 0.15
     },
     "paper_cutout": {
-     "flicker": 1.263,
-     "ratioVsSource": 0.19
+     "flicker": 1.594,
+     "ratioVsSource": 0.24
     },
     "printed_comic": {
      "flicker": 1.338,

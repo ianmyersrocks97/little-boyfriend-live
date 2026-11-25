@@ -21,9 +21,9 @@ gaussian sensor noise per frame, sigma 3 and 8 levels (a daylight and a dim-room
 |---|---|---|---|---|---|---|---|---|
 | original | Original | ship | 0 (exact bypass) | n/a | 0 | n/a | n/a | n/a |
 | anime_cel | Anime | **ship** | 3 (.5 .5 1) | 69-84 | 0 B | 0.24 (0.79x) | 0.69 (0.25x) | 1.27 (0.19x) |
-| graphite | Pencil | **ship** | 2 (.5 1) | 84-108 | 0 B | 0.48 (1.61x) | 2.23 (0.80x) | 5.16 (0.77x) |
-| soft_pixel | Soft Pixel | **ship** | 1 (1) | 53-70 | 0 B | 0.23 (0.76x) | 0.63 (0.23x) | 1.58 (0.24x) |
-| paper_cutout | Paper Cutout | **ship** | 3 (.5 .5 1) | 58-72 | 0 B | 0.23 (0.76x) | 0.67 (0.24x) | 1.26 (0.19x) |
+| graphite | Pencil | **ship** (tuned, see 1b) | 4 (.5 .5 .5 1) | 132 | 0 B | 0.31 (1.01x) | 0.11x | 0.07x |
+| soft_pixel | Soft Pixel | **ship** (tuned, 96 cols) | 1 (1) | 41 | 0 B | 0.23 (0.76x) | 0.63 (0.23x) | 1.58 (0.24x) |
+| paper_cutout | Paper Cutout | **ship** (tuned) | 3 (.5 .5 1) | 66 | 0 B | 0.23 (0.76x) | 0.67 (0.24x) | 1.26 (0.19x) |
 | clay | Claymation | candidate | 5 (.5 .5 .5 .5 1) | 148-183 | 0 B | 0.19 (0.62x) | 0.37 (0.13x) | 0.74 (0.11x) |
 | felt | Wool Felt | candidate | 3 (.5 .5 1) | 150-186 | 0 B | 0.19 (0.64x) | 0.51 (0.18x) | 1.00 (0.15x) |
 | printed_comic | Printed Comic | candidate | 3 (.5 .5 1) | 102-127 | 0 B | 0.16 (0.53x) | 0.68 (0.25x) | 1.34 (0.20x) |
@@ -54,6 +54,22 @@ Sources: `emulator`, `rtmp` (frames from docs/evidence videos, an empty emulated
 Downloaded at 1800 px wide to `D:/Research/lbf-materials/photos/` (not committed). The two Unsplash-origin files are labelled CC0 on Commons; the original Unsplash page licence was not
 re-checked, so treat them as "CC0 per Commons" and do not redistribute outside this repo without that check.
 Sheets contain real people's faces from these CC0 photos only; no private camera footage was used or uploaded.
+
+### 1b. Tune pass (after the emulator run in the pink dollhouse frame)
+Evidence: `D:/lbf-work/materials-native/docs/material_worlds/evidence/0[1-4,7]*.png`. The aperture shows the 720x1280 held pose at roughly 0.43 scale, in a dark room,
+so everything was judged on **phone-size tiles**: each material rendered at 720x1280 then downscaled to 300 px wide (~ the aperture on a 412-wide screen), on a crop of 07_original.png
+(`aperture07`), the emulator still and CC0 photos p1/p3/p4. Sheets (rows original / before m1 / after): `docs/material_worlds/contact/tune_graphite.jpg`, `tune_soft_pixel.jpg`,
+`tune_paper_cutout.jpg`. Reproduce: `node tools/materials/tune.mjs graphite,soft_pixel,paper_cutout` (before = shaders at commit d091139, staged in `D:/Research/lbf-materials/before`).
+
+| id | what failed at phone size | change | flicker rtmp before -> after | ms SwiftShader before -> after |
+|---|---|---|---|---|
+| graphite | one dominant horizontal hatch direction over everything: the dark room put every wall at mid/dark tone, tiles at 1.8 ref-px lines | pass chain now base_h, base_v (bilateral flatten) -> `graphite_blur2` (wider sigma 1.7/3.6) -> `graphite`; tone gamma-lifted (pow .5) so walls are clean paper; hatch only below tone ~.6: layer A +35 deg (hatch_a), layer B -35 deg joins in darker tones, dense cross tile (hatch_b) only in the darkest; tile scale 3 ref px; softer, gated XDoG contour (a noise-level ridge fades out) | 1.61x -> 1.01x (noise3 0.80x -> 0.11x, noise8 0.77x -> 0.07x) | 84-108 -> 132 |
+| soft_pixel | 180 columns became ~2 px cells | 96 columns (171 rows for 9:16, ~3.3 css px on a phone; 120 untested because 96 already reads and 120 would be ~2.6), 1 ref-px soft edge, faint cell seam + 5% in-cell bevel, contrast/saturation nudge, 9 levels per channel palette | 0.76x -> 0.85x (noise3 0.23x -> 0.27x) | 53-70 -> 41 |
+| paper_cutout | patches and shadows too subtle | 4 broad bands (was 5), offset shade 3/6 ref px at 0.42 strength (was 1.5/3 at .30), light rim on the lit edge, paper tooth at half tile size and 0.55 amplitude (was .20); kept the 2-pass base (4-pass flatten lost mouth/eyes) | 0.76x -> 0.83x (noise3 0.24x -> 0.29x) | 58-72 -> 66 |
+
+Notes: Pencil faces keep contours but eyes get light; contour strength vs the 1.0x flicker budget is a direct trade-off (a stronger gate gave clean 0.93x but lost facial lines). Soft Pixel
+flicker rose a little because cell colours now sit near quantisation steps; still below the source. Pencil's extra bilateral passes raise cost about 30% on SwiftShader: set pass scales to 0.33 if a phone misses budget.
+Not rechecked on a device: the aperture's own lens blur/vignette (not in the harness) will soften hatch and cell edges further.
 
 ## 2. Recommendation per material
 
