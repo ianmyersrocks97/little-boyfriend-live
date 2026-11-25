@@ -18,12 +18,12 @@ M = [
  ("watercolor", "Watercolor", "candidate", strong + [{"frag": "watercolor.glsl", "scale": 1.0}], ["textures/paper_tooth.png"]),
  ("kuwahara_oil", "Kuwahara Oil", "candidate", [{"frag": "kuwahara.glsl", "scale": 0.5}, {"frag": "kuwahara_oil.glsl", "scale": 1.0}], ["textures/paper_tooth.png"]),
  # ---- round 2 (w/materials-new): new looks. Appended only.
- ("stained_glass", "Stained Glass", "candidate", base + [{"frag": "stained_glass.glsl", "scale": 1.0}], []),
+ ("stained_glass", "Stained Glass", "ship", base + [{"frag": "stained_glass.glsl", "scale": 1.0}], []),
  ("mosaic_tiles", "Mosaic", "candidate", [{"frag": "mosaic_tiles.glsl", "scale": 1.0}], []),
- ("cross_stitch", "Cross-Stitch", "candidate", [{"frag": "cross_stitch.glsl", "scale": 1.0}], []),
- ("knit", "Knitted", "candidate", [{"frag": "knit.glsl", "scale": 1.0}], []),
- ("toy_bricks", "Toy Bricks", "candidate", [{"frag": "toy_bricks.glsl", "scale": 1.0}], []),
- ("wax_crayon", "Crayon", "candidate", base + [{"frag": "wax_crayon.glsl", "scale": 1.0}], ["textures/paper_tooth.png"]),
+ ("cross_stitch", "Cross-Stitch", "ship", [{"frag": "cross_stitch.glsl", "scale": 1.0}], []),
+ ("knit", "Knitted", "ship", [{"frag": "knit.glsl", "scale": 1.0}], []),
+ ("toy_bricks", "Toy Bricks", "ship", [{"frag": "toy_bricks.glsl", "scale": 1.0}], []),
+ ("wax_crayon", "Crayon", "ship", base + [{"frag": "wax_crayon.glsl", "scale": 1.0}], ["textures/paper_tooth.png"]),
  ("linocut", "Linocut", "candidate", base + [{"frag": "linocut.glsl", "scale": 1.0}], ["textures/paper_tooth.png"]),
 ]
 import sys

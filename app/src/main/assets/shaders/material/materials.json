@@ -259,7 +259,7 @@
   {
    "id": "stained_glass",
    "name": "Stained Glass",
-   "status": "candidate",
+   "status": "ship",
    "passes": [
     {
      "frag": "base_h.glsl",
@@ -291,7 +291,7 @@
   {
    "id": "cross_stitch",
    "name": "Cross-Stitch",
-   "status": "candidate",
+   "status": "ship",
    "passes": [
     {
      "frag": "cross_stitch.glsl",
@@ -303,7 +303,7 @@
   {
    "id": "knit",
    "name": "Knitted",
-   "status": "candidate",
+   "status": "ship",
    "passes": [
     {
      "frag": "knit.glsl",
@@ -315,7 +315,7 @@
   {
    "id": "toy_bricks",
    "name": "Toy Bricks",
-   "status": "candidate",
+   "status": "ship",
    "passes": [
     {
      "frag": "toy_bricks.glsl",
@@ -327,7 +327,7 @@
   {
    "id": "wax_crayon",
    "name": "Crayon",
-   "status": "candidate",
+   "status": "ship",
    "passes": [
     {
      "frag": "base_h.glsl",

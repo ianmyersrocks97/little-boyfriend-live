@@ -32,3 +32,19 @@ All `textures/*.png` are POT, uploaded RGBA8, `REPEAT`, `LINEAR` + generated mip
 
 ## Reviewed but not used (see docs/material_worlds/research.md)
 photo-art-filters-android shaders are `#version 300 es` and depend on a mipmapped `textureLod` blur prelude (`glsl/prelude.glsl`), so none are portable to GLES2/WebGL1 as written; ideas were reused, code was not. GPUImage shaders are GLES2 but use their own varyings/uniform names; only the Sobel kernel was reused.
+
+## Round 2 additions (branch w/materials-new)
+All new files are formula-level rewrites to the contract (GLSL ES 1.00); no code was copied from the ES 3 references (they use `fwidth`, `textureLod`, builtin `tanh`).
+
+| Our file | Source (repo @ commit : path) | Licence | What was taken |
+|---|---|---|---|
+| `stained_glass.glsl` | photo-art-filters-android @ c491aee : `app/src/main/assets/shaders/stained_glass.frag` | MIT, (c) 2026 Dilipkumar R | idea only: Voronoi panes, pane colour from the cell seed, dark lead where `F2-F1` is small, ripple inside glass. Ours: frame-fixed hash cells (3x3), exact bisector distance for border width, contour lead from the bilateral base, pastel tint of neutral panes, busy-pane lead thinning, seedy bubbles |
+| `stained_glass.glsl` | stegu/webgl-noise @ 22434e0 : `src/cellular2D.glsl` | MIT, (C) 2011 Ashima Arts / Stefan Gustavson | not used: the 3x3 Worley neighbour search is the standard technique and was written from scratch with our own `hash21`/`hash22`; no code taken. `snoise` from common.glsl (listed above) drives ripple/streaks |
+| `mosaic_tiles.glsl` | photo-art-filters-android @ c491aee : `ceramic_tiles.frag` | MIT, (c) 2026 Dilipkumar R | structure only: tile centre colour, grout mask, bevel from the nearest edge, glaze highlight; rewritten with a rounded-box SDF and per-tile wobble/tone |
+| `cross_stitch.glsl` | photo-art-filters-android @ c491aee : `cross_stitch.frag` | MIT, (c) 2026 Dilipkumar R | structure only: two diagonal threads per cell over woven fabric; rewritten with capsule SDFs, Aida holes, thread-over-thread shadow, bare cloth in highlights |
+| `knit.glsl` | photo-art-filters-android @ c491aee : `knitting.frag` | MIT, (c) 2026 Dilipkumar R | structure only: V = two leaning loops per stitch cell; rewritten with segment SDFs and cylinder shading |
+| `toy_bricks.glsl` | photo-art-filters-android @ c491aee : `lego_bricks.frag` | MIT, (c) 2026 Dilipkumar R | structure only: stud disc + drop shadow + rim light on a grid; palette snap and specular dot are ours. No brand names are used anywhere |
+| `wax_crayon.glsl` | photo-art-filters-android @ c491aee : `wax_crayon.frag` | MIT, (c) 2026 Dilipkumar R | structure only: coverage = pressure vs paper tooth, outline mix; ours: two stroke angles, elongated simplex streaks, `paper_tooth.png` grain |
+| `linocut.glsl` | photo-art-filters-android @ c491aee : `linocut_color.frag` | MIT, (c) 2026 Dilipkumar R | idea only: threshold print with gouge noise; ours is a single-ink carved print with line-width-by-tone gouges |
+| `common.glsl` appended `hash22`, `sdSeg`, `sdRBox` | ours | n/a | standard distance-field helpers (segment / rounded box) and a two-channel hash built on our own `hash21` |
+| textures | none new | n/a | `wax_crayon` and `linocut` reuse `textures/paper_tooth.png` (ambientCG Paper001, CC0, listed above) |
