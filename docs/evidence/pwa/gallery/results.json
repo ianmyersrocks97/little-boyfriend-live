@@ -45,7 +45,7 @@
    "ok": true,
    "detail": {
     "kind": "video",
-    "size": 8567,
+    "size": 8844,
     "type": "video/webm"
    }
   },
@@ -250,7 +250,7 @@
    }
   },
   {
-   "name": "universe 100: <=48 imgs with src (max 22); fps readout 60 (longest frame 33 ms)",
+   "name": "universe 100: <=48 imgs with src (max 22); fps readout 60.4 (longest frame 17 ms)",
    "ok": true,
    "detail": ""
   },
@@ -273,7 +273,7 @@
    }
   },
   {
-   "name": "universe 1000: <=48 imgs with src (max 22); fps readout 60 (longest frame 33 ms)",
+   "name": "universe 1000: <=48 imgs with src (max 22); fps readout 59.3 (longest frame 67 ms)",
    "ok": true,
    "detail": ""
   },
@@ -293,10 +293,10 @@
    "detail": {
     "dwellPlaying": 1,
     "t1": [
-     0.45068
+     0.472611
     ],
     "t2": [
-     1.153935
+     1.174254
     ]
    }
   },
