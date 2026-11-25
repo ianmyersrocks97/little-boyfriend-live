@@ -108,4 +108,6 @@ interface SceneStage {
   /** Fraction 0..1 of valid pixels inside the visible aperture after the last [process] (1 when passed through). */
   val coverage: Float
   fun release()
+  /** The GL context was replaced: forget GL names WITHOUT deleting them (the new context may have reissued them). */
+  fun contextLost() {}
 }

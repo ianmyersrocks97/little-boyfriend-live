@@ -153,8 +153,9 @@ class MiniatureFilter : BaseFilterRender() {
     down = Prog(GlUtil.createProgram(VERT, DOWN_FRAG))
     model = null; ringTex = null; shownId = -1 // GL context/size changed: old textures are gone
     dGlReady = false; dGlFailed = false; opaqueReady = false; dsBuf = null // perspective programs/FBOs are gone: rebuilt lazily when first needed
-    stageInit = null
-    sceneStage?.let { it.init(width, height); stageInit = it }
+    // Stage GL is built lazily on the first enabled draw (flag off = zero stage GPU memory). New context: forget, never delete.
+    // ponytail: a same-context re-init leaks the old stage targets (~21 MB), like this filter's own initFBO calls do.
+    stageInit?.contextLost(); stageInit = null
     var w = width; var h = height
     for (i in 0 until levels) {
       w = max(1, w / 2); h = max(1, h / 2)

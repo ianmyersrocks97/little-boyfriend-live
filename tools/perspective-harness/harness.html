@@ -1,0 +1,281 @@
+<!doctype html><meta charset="utf-8"><title>perspective mesh harness</title>
+<!--
+  WebGL1 harness for the depth mesh. Loads the SAME shader files the Android stage loads (app/src/main/assets/shaders/perspective_*).
+  Synthetic RGB + alpha-depth (DepthCodec 8-bit inverse depth) scenes are ray-cast in JS; the JS orbit maths is a port of
+  VirtualCamera.solve (the Kotlin version is unit-tested; this port is cross-checked here by the pivot-pixel invariant).
+-->
+<body><script type="module">
+const SH = '/app/src/main/assets/shaders/';
+const txt = async n => { const r = await fetch(SH + n); if (!r.ok) throw new Error(n + ' ' + r.status); return r.text(); };
+const W = 360, HT = 640, FOV = 40;
+const FY = (HT / 2) / Math.tan(FOV / 2 * Math.PI / 180), FX = FY, CX = W / 2, CY = HT / 2;
+const rad = d => d * Math.PI / 180;
+// DepthCodec twins
+const encode = z => { if (!(z >= 0.25 && z <= 8)) return 0; const t = (1 / z - 0.125) / 3.875; return 1 + Math.min(253, Math.max(0, Math.round(t * 253))); };
+const decode = c => (c < 1 || c > 254) ? NaN : 1 / (0.125 + (c - 1) / 253 * 3.875);
+
+// ---------------- synthetic scenes (camera at origin, world up = +y, OpenGL camera axes) ----------------
+const WALLZ = decode(encode(2.0)); // a depth the 8-bit codec represents exactly, so the wall test measures the shader, not the codec step (~3 cm at 2 m)
+function axes(pitchDeg) { const p = rad(pitchDeg), s = Math.sin(p), c = Math.cos(p); return {x: [1, 0, 0], y: [0, c, -s], z: [0, s, c]}; }
+function buildScene(kind, cam = null) { // cam = {pos, ax:{x,y,z}} world camera; default = the source camera at the origin
+  const pitch = kind === 'C' ? 0 : 30, p = rad(pitch), sp = Math.sin(p), cp = Math.cos(p), H0 = 0.35;
+  const tc = H0 / (sp || 1);
+  const dot = kind === 'C' ? {x: 0, y: 0} : {x: 0, z: -tc * cp};
+  const box = kind === 'B' ? {cx: 0, cz: -tc * cp - 0.25, hw: 0.09, hd: 0.09, h: 0.12} : null;
+  const data = new Uint8Array(W * HT * 4);
+  for (let j = 0; j < HT; j++) for (let i = 0; i < W; i++) {
+    const u = i + 0.5, v = j + 0.5, dcx = (u - CX) / FX, dcy = (v - CY) / FY;
+    let d = [dcx, cp * dcy - sp, -sp * dcy - cp], o = [0, 0, 0];
+    if (cam) { d = [0, 1, 2].map(a => cam.ax.x[a] * dcx + cam.ax.y[a] * dcy - cam.ax.z[a]); o = cam.pos; }
+    let best = Infinity, col = [20, 20, 20];
+    if (kind === 'C') {
+      if (d[2] < 0) { const t = (-WALLZ - o[2]) / d[2], x = o[0] + t * d[0], y = o[1] + t * d[1]; best = t;
+        col = ((Math.floor(x / 0.2) + Math.floor(y / 0.2)) & 1) ? [205, 205, 195] : [70, 75, 85];
+        if (Math.hypot(x, y) < 0.1) col = [255, 0, 255];
+        if (x > 0.4 && x < 0.6 && y > 0.5 && y < 0.7) col = [235, 40, 40]; }
+    } else {
+      if (d[1] < 0 && (-H0 - o[1]) / d[1] > 0) { const t = (-H0 - o[1]) / d[1], x = o[0] + t * d[0], z = o[2] + t * d[2]; best = t;
+        col = ((Math.floor(x / 0.1) + Math.floor(z / 0.1)) & 1) ? [205, 205, 195] : [70, 75, 85];
+        if (Math.hypot(x - dot.x, z - dot.z) < 0.025) col = [255, 0, 255]; }
+      if (box) { // slab test; faces: top red, front/back orange, left/right blue
+        const lo = [box.cx - box.hw, -H0, box.cz - box.hd], hi = [box.cx + box.hw, -H0 + box.h, box.cz + box.hd];
+        let tn = -Infinity, tf = Infinity, ax = -1, sgn = 0;
+        for (let a = 0; a < 3; a++) {
+          if (Math.abs(d[a]) < 1e-9) continue;
+          let t1 = (lo[a] - o[a]) / d[a], t2 = (hi[a] - o[a]) / d[a]; let s = -1;
+          if (t1 > t2) { const q = t1; t1 = t2; t2 = q; s = 1; }
+          if (t1 > tn) { tn = t1; ax = a; sgn = s; }
+          if (t2 < tf) tf = t2;
+        }
+        if (tn < tf && tn > 0 && tn < best) { best = tn;
+          col = ax === 1 ? [235, 40, 40] : ax === 2 ? [240, 150, 40] : [40, 90, 230]; }
+      }
+    }
+    const k = (j * W + i) * 4; data[k] = col[0]; data[k + 1] = col[1]; data[k + 2] = col[2]; data[k + 3] = encode(best);
+    // asymmetric screen-space markers (catch flips/mirrors): blue block top-left, yellow block bottom-right
+    const fromTop = HT - 1 - j;
+    if (i < W * 0.12 && fromTop < HT * 0.06) { data[k] = 0; data[k + 1] = 60; data[k + 2] = 255; }
+    if (i > W * 0.9 && j < HT * 0.03) { data[k] = 255; data[k + 1] = 230; data[k + 2] = 0; }
+  }
+  const cen = (() => { const h = new Array(256).fill(0); let n = 0;
+    for (let j = HT / 4; j < HT * 3 / 4; j++) for (let i = W / 4; i < W * 3 / 4; i++) { const c = data[(j * W + i) * 4 + 3]; if (c >= 1 && c <= 254) { h[c]++; n++; } }
+    let acc = 0; for (let c = 1; c <= 254; c++) { acc += h[c]; if (acc >= (n + 1) / 2) return decode(c); } return NaN; })();
+  return {kind, pitch, data, box, H0, pivotZ: cen};
+}
+
+// ---------------- GL ----------------
+const cv = document.createElement('canvas'); cv.width = 16; cv.height = 16;
+const gl = cv.getContext('webgl', {antialias: false, preserveDrawingBuffer: true, premultipliedAlpha: false});
+if (!gl) throw new Error('no webgl');
+const dbg = gl.getExtension('WEBGL_debug_renderer_info');
+const info = {renderer: dbg ? gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER), maxVertexTextureUnits: gl.getParameter(gl.MAX_VERTEX_TEXTURE_IMAGE_UNITS)};
+function compile(type, src, name) { const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s); if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(name + ': ' + gl.getShaderInfoLog(s)); return s; }
+async function prog(v, f) {
+  const p = gl.createProgram(); gl.attachShader(p, compile(gl.VERTEX_SHADER, await txt(v), v)); gl.attachShader(p, compile(gl.FRAGMENT_SHADER, await txt(f), f));
+  gl.linkProgram(p); if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(v + '+' + f + ': ' + gl.getProgramInfoLog(p));
+  p.u = {}; return p;
+}
+const U = (p, n) => (n in p.u) ? p.u[n] : (p.u[n] = gl.getUniformLocation(p, n));
+function target(w, h, depth, linear) {
+  const tex = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, tex);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+  const f = linear ? gl.LINEAR : gl.NEAREST;
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, f); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, f);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+  const fbo = gl.createFramebuffer(); gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
+  gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0);
+  if (depth) { const rb = gl.createRenderbuffer(); gl.bindRenderbuffer(gl.RENDERBUFFER, rb); gl.renderbufferStorage(gl.RENDERBUFFER, gl.DEPTH_COMPONENT16, w, h); gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, rb); }
+  if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE) throw new Error('fbo incomplete');
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+  return {w, h, tex, fbo};
+}
+function read(t) { const b = new Uint8Array(t.w * t.h * 4); gl.bindFramebuffer(gl.FRAMEBUFFER, t.fbo); gl.readPixels(0, 0, t.w, t.h, gl.RGBA, gl.UNSIGNED_BYTE, b); gl.bindFramebuffer(gl.FRAMEBUFFER, null); return b; }
+const quadBuf = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, quadBuf); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
+
+let P = null, T = null, mesh = null;
+async function setup() {
+  P = {mesh: await prog('perspective_mesh.vert', 'perspective_mesh.frag'), fill: await prog('perspective_quad.vert', 'perspective_fill.frag'), probe: await prog('perspective_quad.vert', 'perspective_probe.frag')};
+  T = {mesh: target(W, HT, true, false), out: target(W, HT, false, true), low: target(64, Math.round(64 * HT / W), true, false)};
+  buildMesh(128);
+}
+function buildMesh(longest) { // port of MeshGrid.dims / indices
+  const nx = W >= HT ? longest : Math.max(2, Math.round(longest * W / HT)), ny = W >= HT ? Math.max(2, Math.round(longest * HT / W)) : longest;
+  const v = new Float32Array(nx * ny * 2); for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) { v[(j * nx + i) * 2] = i / (nx - 1); v[(j * nx + i) * 2 + 1] = j / (ny - 1); }
+  const idx = new Uint16Array((nx - 1) * (ny - 1) * 6); let k = 0;
+  for (let j = 0; j < ny - 1; j++) for (let i = 0; i < nx - 1; i++) { const a = j * nx + i, b = a + 1, c = a + nx, d = c + 1; idx.set([a, b, c, b, d, c], k); k += 6; }
+  mesh = {nx, ny, vbo: gl.createBuffer(), ibo: gl.createBuffer(), count: idx.length};
+  gl.bindBuffer(gl.ARRAY_BUFFER, mesh.vbo); gl.bufferData(gl.ARRAY_BUFFER, v, gl.STATIC_DRAW);
+  gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, mesh.ibo); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, idx, gl.STATIC_DRAW);
+}
+function srcTexture(data) {
+  const tex = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, tex);
+  gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, W, HT, 0, gl.RGBA, gl.UNSIGNED_BYTE, data);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+  return tex;
+}
+function drawMesh(src, t, M) {
+  gl.bindFramebuffer(gl.FRAMEBUFFER, t.fbo); gl.viewport(0, 0, t.w, t.h);
+  gl.disable(gl.BLEND); gl.disable(gl.CULL_FACE); gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LESS); gl.depthMask(true);
+  gl.clearColor(0, 0, 0, 0); gl.clearDepth(1); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+  const p = P.mesh; gl.useProgram(p);
+  gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, src); gl.uniform1i(U(p, 'uSrc'), 0);
+  gl.uniform2f(U(p, 'uSize'), W, HT); gl.uniform4f(U(p, 'uK'), FX, FY, CX, CY);
+  gl.uniform2f(U(p, 'uStep'), 1 / (mesh.nx - 1), 1 / (mesh.ny - 1)); gl.uniformMatrix4fv(U(p, 'uM'), false, M);
+  gl.bindBuffer(gl.ARRAY_BUFFER, mesh.vbo); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, mesh.ibo);
+  const a = gl.getAttribLocation(p, 'aGrid'); gl.enableVertexAttribArray(a); gl.vertexAttribPointer(a, 2, gl.FLOAT, false, 0, 0);
+  gl.drawElements(gl.TRIANGLES, mesh.count, gl.UNSIGNED_SHORT, 0); gl.disableVertexAttribArray(a);
+  gl.disable(gl.DEPTH_TEST); gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+}
+function quad(p, t, uniforms) {
+  gl.bindFramebuffer(gl.FRAMEBUFFER, t.fbo); gl.viewport(0, 0, t.w, t.h); gl.disable(gl.DEPTH_TEST); gl.disable(gl.BLEND);
+  gl.useProgram(p); gl.bindBuffer(gl.ARRAY_BUFFER, quadBuf); const a = gl.getAttribLocation(p, 'aPos'); gl.enableVertexAttribArray(a); gl.vertexAttribPointer(a, 2, gl.FLOAT, false, 0, 0);
+  uniforms(p); gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4); gl.disableVertexAttribArray(a); gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+}
+function renderFull(src, M, debug = 0, doFill = true) {
+  drawMesh(src, T.mesh, M);
+  const raw = read(T.mesh);
+  quad(P.fill, T.out, p => { gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, T.mesh.tex); gl.uniform1i(U(p, 'uTex'), 0); gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, src.tex || src); gl.uniform1i(U(p, 'uSrc'), 1); gl.activeTexture(gl.TEXTURE0); gl.uniform2f(U(p, 'uTexel'), 1 / W, 1 / HT); gl.uniform1f(U(p, 'uDebug'), doFill ? debug : debug); });
+  return {raw, out: read(T.out)};
+}
+function lowValid(tex, size) { // the stage's measureOutput pass, validity fraction only
+  quad(P.probe, T.low, p => { gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, tex); gl.uniform1i(U(p, 'uTex'), 0); gl.uniform2f(U(p, 'uSize'), W, HT); gl.uniform2f(U(p, 'uCell'), 1 / T.low.w, 1 / T.low.h); gl.uniform1f(U(p, 'uMode'), 1); });
+  const b = read(T.low); let n = 0; for (let i = 0; i < T.low.w * T.low.h; i++) if (b[i * 4 + 3] > 0) n++; return n / (T.low.w * T.low.h);
+}
+const validFrac = b => { let n = 0; for (let i = 0; i < W * HT; i++) if (b[i * 4 + 3] > 0) n++; return n / (W * HT); };
+
+// ---------------- orbit (port of VirtualCamera.solve) ----------------
+const MAXLIFT = 2 * Math.asin(0.15 / 2) * 180 / Math.PI;
+function solve(liftDeg, pv, up) {
+  const M = new Float32Array(16); M[0] = M[5] = M[10] = M[15] = 1;
+  const th = rad(Math.min(liftDeg, MAXLIFT)); if (th < 1e-4) return {M, applied: 0};
+  let ax = up[1], ay = -up[0]; const n = Math.hypot(ax, ay); if (n < 1e-3) return {M, applied: 0}; ax /= n; ay /= n;
+  const [px, py, pz] = pv;
+  const rise = up[0] * (ay * pz) + up[1] * (-ax * pz) + up[2] * (ax * py - ay * px);
+  const psi = rise > 0 ? -th : th, c = Math.cos(psi), s = Math.sin(psi), k = 1 - c;
+  const r00 = c + k * ax * ax, r01 = k * ax * ay, r02 = s * ay, r10 = k * ax * ay, r11 = c + k * ay * ay, r12 = -s * ax, r20 = -s * ay, r21 = s * ax, r22 = c;
+  const cx = px - (r00 * px + r01 * py + r02 * pz), cy = py - (r10 * px + r11 * py + r12 * pz), cz = pz - (r20 * px + r21 * py + r22 * pz);
+  M.set([r00, r01, r02, 0, r10, r11, r12, 0, r20, r21, r22, 0, -(r00 * cx + r10 * cy + r20 * cz), -(r01 * cx + r11 * cy + r21 * cz), -(r02 * cx + r12 * cy + r22 * cz), 1]);
+  return {M, applied: liftDeg > MAXLIFT ? MAXLIFT : liftDeg};
+}
+const mulPt = (M, x, y, z) => [M[0] * x + M[4] * y + M[8] * z + M[12], M[1] * x + M[5] * y + M[9] * z + M[13], M[2] * x + M[6] * y + M[10] * z + M[14]];
+const project = q => [FX * q[0] / -q[2] + CX, FY * q[1] / -q[2] + CY];
+function worldToCam(ax, w) { return [w[0] * ax.x[0] + w[1] * ax.x[1] + w[2] * ax.x[2], w[0] * ax.y[0] + w[1] * ax.y[1] + w[2] * ax.y[2], w[0] * ax.z[0] + w[1] * ax.z[1] + w[2] * ax.z[2]]; }
+
+function virtualPose(ax, M) { // virtual camera axes/position in WORLD from the source->virtual matrix (source camera at the world origin)
+  const toW = v => [0, 1, 2].map(a => v[0] * ax.x[a] + v[1] * ax.y[a] + v[2] * ax.z[a]);
+  const vk = k => [M[0 * 4 + k], M[1 * 4 + k], M[2 * 4 + k]];
+  const c = [0, 1, 2].map(i => -(M[i * 4] * M[12] + M[i * 4 + 1] * M[13] + M[i * 4 + 2] * M[14]));
+  return {pos: toW(c), ax: {x: toW(vk(0)), y: toW(vk(1)), z: toW(vk(2))}};
+}
+// ---------------- measurements ----------------
+const isRed = (r, g, b) => r > 200 && g < 80 && b < 80, isMag = (r, g, b) => r > 200 && g < 60 && b > 200, isBox = (r, g, b) => isRed(r, g, b) || (r > 200 && g > 120 && g < 180 && b < 80) || (r < 70 && g > 70 && g < 110 && b > 200);
+function centroid(buf, pred) { let sx = 0, sy = 0, n = 0; for (let j = 0; j < HT; j++) for (let i = 0; i < W; i++) { const k = (j * W + i) * 4; if (buf[k + 3] > 0 && pred(buf[k], buf[k + 1], buf[k + 2])) { sx += i + 0.5; sy += j + 0.5; n++; } } return n ? {x: sx / n, y: sy / n, n} : null; }
+function vsTruth(out, gt) { // mesh output vs ray-cast ground truth from the true virtual camera, over pixels valid in the output
+  let s = 0, n = 0, big = 0, sd = 0, nd = 0;
+  for (let i = 0; i < W * HT; i++) { const k = i * 4; if (!out[k + 3]) continue;
+    const e = (Math.abs(out[k] - gt[k]) + Math.abs(out[k + 1] - gt[k + 1]) + Math.abs(out[k + 2] - gt[k + 2])) / 3; s += e; n++; if (e > 40) big++;
+    if (gt[k + 3] >= 1 && gt[k + 3] <= 254) { sd += Math.abs(out[k + 3] - gt[k + 3]); nd++; } }
+  return {rgbMae: +(s / n).toFixed(2), fracPixelsOver40: +(big / n).toFixed(4), depthCodeMae: +(sd / nd).toFixed(2), n};
+}
+function mae(out, src, flip) {
+  let s = 0, n = 0, sd = 0, nd = 0;
+  for (let j = 0; j < HT; j++) for (let i = 0; i < W; i++) {
+    const k = (j * W + i) * 4; if (!out[k + 3]) continue;
+    const ii = flip === 'h' ? W - 1 - i : i, jj = flip === 'v' ? HT - 1 - j : j, q = (jj * W + ii) * 4;
+    s += (Math.abs(out[k] - src[q]) + Math.abs(out[k + 1] - src[q + 1]) + Math.abs(out[k + 2] - src[q + 2])) / 3; n++;
+    if (src[q + 3] >= 1 && src[q + 3] <= 254) { sd += Math.abs(out[k + 3] - src[q + 3]); nd++; }
+  }
+  return {rgb: n ? s / n : NaN, depthCodes: nd ? sd / nd : NaN, n};
+}
+function ringHoles(out, bb, pad) { let n = 0; for (let j = Math.max(0, bb.y0 - pad); j < Math.min(HT, bb.y1 + pad); j++) for (let i = Math.max(0, bb.x0 - pad); i < Math.min(W, bb.x1 + pad); i++) { if (i >= bb.x0 && i < bb.x1 && j >= bb.y0 && j < bb.y1) continue; if (!out[(j * W + i) * 4 + 3]) n++; } return n; }
+function bbox(buf, pred) { let x0 = 1e9, y0 = 1e9, x1 = -1, y1 = -1; for (let j = 0; j < HT; j++) for (let i = 0; i < W; i++) { const k = (j * W + i) * 4; if (buf[k + 3] > 0 && pred(buf[k], buf[k + 1], buf[k + 2])) { x0 = Math.min(x0, i); x1 = Math.max(x1, i + 1); y0 = Math.min(y0, j); y1 = Math.max(y1, j + 1); } } return {x0, y0, x1, y1}; }
+
+// ---------------- PNG sheets: src rgb | src depth | out rgb | out depth (invalid = cyan / red) ----------------
+function panel(ctx, ox, buf, kind) {
+  const id = ctx.createImageData(W, HT);
+  for (let j = 0; j < HT; j++) for (let i = 0; i < W; i++) {
+    const k = (j * W + i) * 4, o = ((HT - 1 - j) * W + i) * 4, a = buf[k + 3], valid = a >= 1 && a <= 254;
+    if (kind === 'rgb') { if (valid) { id.data[o] = buf[k]; id.data[o + 1] = buf[k + 1]; id.data[o + 2] = buf[k + 2]; } else { id.data[o] = 0; id.data[o + 1] = 255; id.data[o + 2] = 255; } }
+    else { if (valid) { id.data[o] = id.data[o + 1] = id.data[o + 2] = a; } else { id.data[o] = 255; id.data[o + 1] = 0; id.data[o + 2] = 0; } }
+    id.data[o + 3] = 255;
+  }
+  ctx.putImageData(id, ox, 0);
+}
+function sheet(srcBuf, outBuf, srcRgbFlag = true) {
+  const c = document.createElement('canvas'); c.width = W * 4; c.height = HT; const ctx = c.getContext('2d');
+  panel(ctx, 0, srcBuf, 'rgb'); panel(ctx, W, srcBuf, 'depth'); panel(ctx, W * 2, outBuf, 'rgb'); panel(ctx, W * 3, outBuf, 'depth');
+  return c.toDataURL('image/png').split(',')[1];
+}
+function plain(buf) { // RGB-only picture (debug view)
+  const c = document.createElement('canvas'); c.width = W; c.height = HT; const ctx = c.getContext('2d'); const id = ctx.createImageData(W, HT);
+  for (let j = 0; j < HT; j++) for (let i = 0; i < W; i++) { const k = (j * W + i) * 4, o = ((HT - 1 - j) * W + i) * 4; id.data[o] = buf[k]; id.data[o + 1] = buf[k + 1]; id.data[o + 2] = buf[k + 2]; id.data[o + 3] = 255; }
+  ctx.putImageData(id, 0, 0); return c.toDataURL('image/png').split(',')[1];
+}
+
+window.H = {
+  async run() {
+    await setup();
+    const results = {renderer: info.renderer, maxVertexTextureUnits: info.maxVertexTextureUnits, size: [W, HT], gridLongest: 128, grid: [mesh.nx, mesh.ny], maxLiftDeg: MAXLIFT, cases: {}};
+    const images = {};
+    const I = new Float32Array(16); I[0] = I[5] = I[10] = I[15] = 1;
+    for (const kind of ['A', 'B', 'C']) {
+      const sc = buildScene(kind), ax = axes(sc.pitch), src = srcTexture(sc.data);
+      const up = worldToCam(ax, [0, 1, 0]), pv = [0, 0, -sc.pivotZ];
+      const r = {name: {A: 'tabletop 30deg', B: 'tabletop 30deg + box', C: 'far wall 2 m'}[kind], pitchDeg: sc.pitch, pivotDepthM: +sc.pivotZ.toFixed(4), sourceValidFrac: +validFrac(sc.data).toFixed(4)};
+      // 1) identity through the mesh
+      const id = renderFull(src, I);
+      r.identity = {mae: mae(id.out, sc.data), maeFlippedV: mae(id.out, sc.data, 'v'), maeMirroredH: mae(id.out, sc.data, 'h'),
+        validFracRaw: +validFrac(id.raw).toFixed(4), validFracFilled: +validFrac(id.out).toFixed(4), lowres64Valid: +lowValid(T.out.tex).toFixed(4)};
+      images[kind + '_identity'] = sheet(sc.data, id.out);
+      // 2) orbit 5 and 8 degrees
+      const redS = centroid(sc.data, isRed), magS = centroid(sc.data, isMag);
+      const redI = centroid(id.out, isRed), magI = centroid(id.out, isMag); // identity-mesh centroids: cancel the edge-ring shave that the mesh applies in every view
+      const boxBB = kind === 'B' ? bbox(sc.data, isBox) : null;
+      const idRing = boxBB ? ringHoles(id.out, boxBB, 30) : 0;
+      r.orbits = {};
+      for (const lift of [5, 8]) {
+        const s = solve(lift, pv, up), rr = renderFull(src, s.M), o = {appliedDeg: s.applied};
+        // pivot pixel invariance of the JS port (analytic)
+        const q = mulPt(s.M, pv[0], pv[1], pv[2]); const a0 = project(pv), a1 = project(q);
+        o.pivotAnalyticShiftPx = +Math.hypot(a1[0] - a0[0], a1[1] - a0[1]).toFixed(5);
+        o.validFracRaw = +validFrac(rr.raw).toFixed(4); o.validFracFilled = +validFrac(rr.out).toFixed(4); o.lowres64Valid = +lowValid(T.out.tex).toFixed(4);
+        const gtScene = buildScene(kind, virtualPose(ax, s.M)); o.vsGroundTruth = vsTruth(rr.out, gtScene.data);
+        const magO = centroid(rr.out, isMag), magG = centroid(gtScene.data, isMag);
+        if (magO && magG) o.pivotDotVsTruthPx = +Math.hypot((magO.x - magI.x) - (magG.x - magS.x), (magO.y - magI.y) - (magG.y - magS.y)).toFixed(2);
+        if (magS && magO) o.pivotDotShiftPx = {dx: +(magO.x - magS.x).toFixed(2), dy: +(magO.y - magS.y).toFixed(2), n: [magS.n, magO.n]};
+        if (kind === 'B') {
+          const redO = centroid(rr.out, isRed);
+          // analytic expectation for the box top centre
+          const b = sc.box, topW = [b.cx, -sc.H0 + b.h, b.cz], pc = worldToCam(ax, topW);
+          const e0 = project(pc), e1 = project(mulPt(s.M, pc[0], pc[1], pc[2]));
+          o.boxTop = {measuredShiftPx: {dx: +(redO.x - redS.x).toFixed(2), dy: +(redO.y - redS.y).toFixed(2)}, expectedShiftPx: {dx: +(e1[0] - e0[0]).toFixed(2), dy: +(e1[1] - e0[1]).toFixed(2)}};
+          o.boxTop.errPx = +Math.hypot(o.boxTop.measuredShiftPx.dx - o.boxTop.expectedShiftPx.dx, o.boxTop.measuredShiftPx.dy - o.boxTop.expectedShiftPx.dy).toFixed(2);
+          const redG = centroid(gtScene.data, isRed);
+          o.boxTop.truthShiftPx = {dx: +(redG.x - redS.x).toFixed(2), dy: +(redG.y - redS.y).toFixed(2)};
+          o.boxTop.errVsTruthPx = +Math.hypot((redO.x - redI.x) - (redG.x - redS.x), (redO.y - redI.y) - (redG.y - redS.y)).toFixed(2); // shift error vs ray-cast truth, identity-bias corrected
+          o.boxTop.errVsTruthUncorrectedPx = +Math.hypot(redO.x - redG.x, redO.y - redG.y).toFixed(2);
+          o.differentialParallaxPx = +Math.hypot(o.boxTop.measuredShiftPx.dx - o.pivotDotShiftPx.dx, o.boxTop.measuredShiftPx.dy - o.pivotDotShiftPx.dy).toFixed(2);
+          o.truthImage = true; images[kind + '_orbit' + lift + '_truth'] = plain(gtScene.data);
+          const bbO = bbox(rr.out, isBox);
+          o.holesRingAroundBox = {identity: idRing, orbit: ringHoles(rr.out, bbO, 30)};
+          o.noStretch = {note: 'holes are alpha 0 with rgb 0 (rejected triangles never rasterise); a stretched sliver would show as valid box-coloured pixels spanning the gap',
+            boxColouredPixels: {source: (() => { let n = 0; for (let i = 0; i < W * HT; i++) if (isBox(sc.data[i * 4], sc.data[i * 4 + 1], sc.data[i * 4 + 2])) n++; return n; })(),
+              orbit: (() => { let n = 0; for (let i = 0; i < W * HT; i++) if (rr.out[i * 4 + 3] && isBox(rr.out[i * 4], rr.out[i * 4 + 1], rr.out[i * 4 + 2])) n++; return n; })()}};
+        }
+        r.orbits[lift + 'deg'] = o;
+        images[kind + '_orbit' + lift] = sheet(sc.data, rr.out);
+        if (lift === 8) {
+          const d1 = renderFull(src, s.M, 1), d2 = renderFull(src, s.M, 2);
+          let ok = true; for (let i = 0; i < W * HT; i++) { const v = d1.out[i * 4 + 3] > 0, r = d1.out[i * 4], g = d1.out[i * 4 + 1]; if (v ? Math.abs(g - 204) > 2 : Math.abs(r - 230) > 2) { ok = false; break; } }
+          o.debugValidityTwoColour = ok;
+          images[kind + '_orbit8_validity'] = plain(d1.out); images[kind + '_orbit8_coverage'] = plain(d2.out);
+        }
+      }
+      results.cases[kind] = r;
+    }
+    return {results, images};
+  }
+};
+</script></body>

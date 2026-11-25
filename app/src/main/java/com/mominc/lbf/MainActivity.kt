@@ -66,6 +66,8 @@ class MainActivity : Activity(), ConnectChecker {
   private val main = Handler(Looper.getMainLooper())
   private val prefs by lazy { getSharedPreferences("lbf", MODE_PRIVATE) }
   private val filter = MiniatureFilter()
+  /** Phase 2/3 depth mesh + lift (PerspectiveStage). Pass-through unless Perspective + depthMesh are on. GL only inside process(). */
+  private val stage by lazy { PerspectiveStage(assets) }
   private val finish = FinishFilter().also { it.seedKey = { filter.frameId } } // grain holds with the held pose
   private val glass = GlassFilter()
   private var sceneStyle = SceneStyle.PHOTO_DOLLHOUSE
@@ -212,6 +214,7 @@ class MainActivity : Activity(), ConnectChecker {
     s.getGlInterface().forceOrientation(OrientationForced.PORTRAIT)
     stream = s
     if (!prepare()) return
+    filter.sceneStage = stage                 // ponytail: aperture = full frame (stricter than the container interior); feed GlassFilter's hole box if lift is too shy
     s.getGlInterface().setFilter(filter)      // stage 1: held pose (blur)
     s.getGlInterface().addFilter(glass)       // stage 1.5: scene composition, zoom, curved glass, frosted defocus (output cadence)
     s.getGlInterface().addFilter(finish)      // stage 2: output-cadence grade + grain (always last)
@@ -951,6 +954,7 @@ class MainActivity : Activity(), ConnectChecker {
       appendLine("Zoom range: ${runCatching { c?.getZoomRange() }.getOrNull()}")
       appendLine("Thermal status: $thermal")
       appendLine(perspectiveLine())
+      if (PerspectiveFlags.enabled && PerspectiveFlags.depthMesh) appendLine("Mesh: ${stage.status}")
       appendLine("Voice: ${if (voiceOn) VoiceMath.label(voiceSpeech, voiceValue()) else "off"} · latency ${"%.0f".format(voice?.latencyMs ?: 0f)} ms · load ${"%.0f".format((voice?.load ?: 0f) * 100)}%${if (voice?.failed == true) " · FAILED" else ""}")
       appendLine("Net: $net $netDetail")
       appendLine("Mic: ${if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) "granted" else "denied"}")
@@ -988,6 +992,7 @@ class MainActivity : Activity(), ConnectChecker {
   private fun onThermal(s: Int) {
     thermal = s
     filter.thermalStatus = s
+    stage.thermal = s >= PowerManager.THERMAL_STATUS_MODERATE
     if (s >= PowerManager.THERMAL_STATUS_CRITICAL) {
       stream?.let { if (it.isRecording) toggleRecord() }
       if (stream?.isStreaming == true) stopLive("Stopped: phone too hot")

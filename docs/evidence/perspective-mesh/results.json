@@ -1,0 +1,574 @@
+{
+  "renderer": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)",
+  "maxVertexTextureUnits": 32,
+  "size": [
+    360,
+    640
+  ],
+  "gridLongest": 128,
+  "grid": [
+    72,
+    128
+  ],
+  "maxLiftDeg": 8.60244460934073,
+  "cases": {
+    "A": {
+      "name": "tabletop 30deg",
+      "pitchDeg": 30,
+      "pivotDepthM": 0.7008,
+      "sourceValidFrac": 1,
+      "identity": {
+        "mae": {
+          "rgb": 0.05635401182499881,
+          "depthCodes": 0.22848200312989045,
+          "n": 229401
+        },
+        "maeFlippedV": {
+          "rgb": 68.00888836578316,
+          "depthCodes": 58.71048513302034,
+          "n": 229401
+        },
+        "maeMirroredH": {
+          "rgb": 123.89913731850677,
+          "depthCodes": 0.22848200312989045,
+          "n": 229401
+        },
+        "validFracRaw": 0.9957,
+        "validFracFilled": 0.9957,
+        "lowres64Valid": 0.9999
+      },
+      "orbits": {
+        "5deg": {
+          "appliedDeg": 5,
+          "pivotAnalyticShiftPx": 0,
+          "validFracRaw": 0.9912,
+          "validFracFilled": 0.9912,
+          "lowres64Valid": 0.9901,
+          "vsGroundTruth": {
+            "rgbMae": 2.55,
+            "fracPixelsOver40": 0.0224,
+            "depthCodeMae": 0.21,
+            "n": 228364
+          },
+          "pivotDotVsTruthPx": 0.05,
+          "pivotDotShiftPx": {
+            "dx": 0,
+            "dy": -0.1,
+            "n": [
+              1542,
+              1722
+            ]
+          }
+        },
+        "8deg": {
+          "appliedDeg": 8,
+          "pivotAnalyticShiftPx": 0.00001,
+          "validFracRaw": 0.9871,
+          "validFracFilled": 0.9871,
+          "lowres64Valid": 0.9877,
+          "vsGroundTruth": {
+            "rgbMae": 2.69,
+            "fracPixelsOver40": 0.0255,
+            "depthCodeMae": 0.19,
+            "n": 227430
+          },
+          "pivotDotVsTruthPx": 0.09,
+          "pivotDotShiftPx": {
+            "dx": 0,
+            "dy": -0.11,
+            "n": [
+              1542,
+              1826
+            ]
+          },
+          "debugValidityTwoColour": true
+        }
+      }
+    },
+    "B": {
+      "name": "tabletop 30deg + box",
+      "pitchDeg": 30,
+      "pivotDepthM": 0.7008,
+      "sourceValidFrac": 1,
+      "identity": {
+        "mae": {
+          "rgb": 0.04505785823270287,
+          "depthCodes": 0.21033751760951658,
+          "n": 222181
+        },
+        "maeFlippedV": {
+          "rgb": 76.47955345709356,
+          "depthCodes": 53.055004703372475,
+          "n": 222181
+        },
+        "maeMirroredH": {
+          "rgb": 107.0193850959458,
+          "depthCodes": 0.21033751760951658,
+          "n": 222181
+        },
+        "validFracRaw": 0.9643,
+        "validFracFilled": 0.9643,
+        "lowres64Valid": 0.9735
+      },
+      "orbits": {
+        "5deg": {
+          "appliedDeg": 5,
+          "pivotAnalyticShiftPx": 0,
+          "validFracRaw": 0.933,
+          "validFracFilled": 0.9331,
+          "lowres64Valid": 0.9302,
+          "vsGroundTruth": {
+            "rgbMae": 2.25,
+            "fracPixelsOver40": 0.0191,
+            "depthCodeMae": 0.21,
+            "n": 214981
+          },
+          "pivotDotVsTruthPx": 0.05,
+          "pivotDotShiftPx": {
+            "dx": 0,
+            "dy": -0.1,
+            "n": [
+              1542,
+              1722
+            ]
+          },
+          "boxTop": {
+            "measuredShiftPx": {
+              "dx": 0.4,
+              "dy": 13.59
+            },
+            "expectedShiftPx": {
+              "dx": 0,
+              "dy": 19.13
+            },
+            "errPx": 5.55,
+            "truthShiftPx": {
+              "dx": 0,
+              "dy": 17.83
+            },
+            "errVsTruthPx": 0.42,
+            "errVsTruthUncorrectedPx": 4.26
+          },
+          "differentialParallaxPx": 13.7,
+          "truthImage": true,
+          "holesRingAroundBox": {
+            "identity": 2233,
+            "orbit": 9658
+          },
+          "noStretch": {
+            "note": "holes are alpha 0 with rgb 0 (rejected triangles never rasterise); a stretched sliver would show as valid box-coloured pixels spanning the gap",
+            "boxColouredPixels": {
+              "source": 33618,
+              "orbit": 32087
+            }
+          }
+        },
+        "8deg": {
+          "appliedDeg": 8,
+          "pivotAnalyticShiftPx": 0.00001,
+          "validFracRaw": 0.9308,
+          "validFracFilled": 0.9308,
+          "lowres64Valid": 0.9302,
+          "vsGroundTruth": {
+            "rgbMae": 2.46,
+            "fracPixelsOver40": 0.0213,
+            "depthCodeMae": 0.2,
+            "n": 214460
+          },
+          "pivotDotVsTruthPx": 0.09,
+          "pivotDotShiftPx": {
+            "dx": 0,
+            "dy": -0.11,
+            "n": [
+              1542,
+              1826
+            ]
+          },
+          "boxTop": {
+            "measuredShiftPx": {
+              "dx": 0.39,
+              "dy": 23.99
+            },
+            "expectedShiftPx": {
+              "dx": 0,
+              "dy": 30.29
+            },
+            "errPx": 6.31,
+            "truthShiftPx": {
+              "dx": 0,
+              "dy": 29.22
+            },
+            "errVsTruthPx": 1.4,
+            "errVsTruthUncorrectedPx": 5.24
+          },
+          "differentialParallaxPx": 24.1,
+          "truthImage": true,
+          "holesRingAroundBox": {
+            "identity": 2233,
+            "orbit": 10369
+          },
+          "noStretch": {
+            "note": "holes are alpha 0 with rgb 0 (rejected triangles never rasterise); a stretched sliver would show as valid box-coloured pixels spanning the gap",
+            "boxColouredPixels": {
+              "source": 33618,
+              "orbit": 33251
+            }
+          },
+          "debugValidityTwoColour": true
+        }
+      }
+    },
+    "C": {
+      "name": "far wall 2 m",
+      "pitchDeg": 0,
+      "pivotDepthM": 2.0301,
+      "sourceValidFrac": 1,
+      "identity": {
+        "mae": {
+          "rgb": 0,
+          "depthCodes": 0,
+          "n": 229401
+        },
+        "maeFlippedV": {
+          "rgb": 121.25763764471343,
+          "depthCodes": 0,
+          "n": 229401
+        },
+        "maeMirroredH": {
+          "rgb": 121.32338859319837,
+          "depthCodes": 0,
+          "n": 229401
+        },
+        "validFracRaw": 0.9957,
+        "validFracFilled": 0.9957,
+        "lowres64Valid": 0.9999
+      },
+      "orbits": {
+        "5deg": {
+          "appliedDeg": 5,
+          "pivotAnalyticShiftPx": 0,
+          "validFracRaw": 0.974,
+          "validFracFilled": 0.974,
+          "lowres64Valid": 0.9729,
+          "vsGroundTruth": {
+            "rgbMae": 1.4,
+            "fracPixelsOver40": 0.0156,
+            "depthCodeMae": 0,
+            "n": 224416
+          },
+          "pivotDotVsTruthPx": 0.12,
+          "pivotDotShiftPx": {
+            "dx": -0.01,
+            "dy": 0.32,
+            "n": [
+              5884,
+              5837
+            ]
+          }
+        },
+        "8deg": {
+          "appliedDeg": 8,
+          "pivotAnalyticShiftPx": 0.00001,
+          "validFracRaw": 0.9577,
+          "validFracFilled": 0.9577,
+          "lowres64Valid": 0.9611,
+          "vsGroundTruth": {
+            "rgbMae": 1.44,
+            "fracPixelsOver40": 0.014,
+            "depthCodeMae": 0,
+            "n": 220658
+          },
+          "pivotDotVsTruthPx": 0.15,
+          "pivotDotShiftPx": {
+            "dx": -0.01,
+            "dy": 0.48,
+            "n": [
+              5884,
+              5805
+            ]
+          },
+          "debugValidityTwoColour": true
+        }
+      }
+    }
+  },
+  "checks": [
+    {
+      "name": "A identity RGB mean abs error <= 4 (0..255)",
+      "ok": true,
+      "detail": 0.05635401182499881
+    },
+    {
+      "name": "A identity depth code error <= 2",
+      "ok": true,
+      "detail": 0.22848200312989045
+    },
+    {
+      "name": "A identity not flipped/mirrored (flip error >= 5x)",
+      "ok": true,
+      "detail": [
+        68.00888836578316,
+        123.89913731850677
+      ]
+    },
+    {
+      "name": "A 5deg pivot analytic shift < 0.01 px",
+      "ok": true,
+      "detail": 0
+    },
+    {
+      "name": "A 5deg pivot dot stays put (<= 2 px)",
+      "ok": true,
+      "detail": {
+        "dx": 0,
+        "dy": -0.1,
+        "n": [
+          1542,
+          1722
+        ]
+      }
+    },
+    {
+      "name": "A 5deg pivot dot vs ground truth <= 2 px",
+      "ok": true,
+      "detail": 0.05
+    },
+    {
+      "name": "A 5deg debug validity view is two-colour",
+      "ok": true
+    },
+    {
+      "name": "A 8deg pivot analytic shift < 0.01 px",
+      "ok": true,
+      "detail": 0.00001
+    },
+    {
+      "name": "A 8deg pivot dot stays put (<= 2 px)",
+      "ok": true,
+      "detail": {
+        "dx": 0,
+        "dy": -0.11,
+        "n": [
+          1542,
+          1826
+        ]
+      }
+    },
+    {
+      "name": "A 8deg pivot dot vs ground truth <= 2 px",
+      "ok": true,
+      "detail": 0.09
+    },
+    {
+      "name": "A 8deg debug validity view is two-colour",
+      "ok": true,
+      "detail": true
+    },
+    {
+      "name": "B identity RGB mean abs error <= 4 (0..255)",
+      "ok": true,
+      "detail": 0.04505785823270287
+    },
+    {
+      "name": "B identity depth code error <= 2",
+      "ok": true,
+      "detail": 0.21033751760951658
+    },
+    {
+      "name": "B identity not flipped/mirrored (flip error >= 5x)",
+      "ok": true,
+      "detail": [
+        76.47955345709356,
+        107.0193850959458
+      ]
+    },
+    {
+      "name": "B 5deg pivot analytic shift < 0.01 px",
+      "ok": true,
+      "detail": 0
+    },
+    {
+      "name": "B 5deg pivot dot stays put (<= 2 px)",
+      "ok": true,
+      "detail": {
+        "dx": 0,
+        "dy": -0.1,
+        "n": [
+          1542,
+          1722
+        ]
+      }
+    },
+    {
+      "name": "B 5deg pivot dot vs ground truth <= 2 px",
+      "ok": true,
+      "detail": 0.05
+    },
+    {
+      "name": "B 5deg debug validity view is two-colour",
+      "ok": true
+    },
+    {
+      "name": "B 5deg differential parallax box top vs table >= 3 px",
+      "ok": true,
+      "detail": 13.7
+    },
+    {
+      "name": "B 5deg box top centroid vs ray-cast ground truth <= 3 px",
+      "ok": true,
+      "detail": [
+        0.42,
+        {
+          "dx": 0,
+          "dy": 17.83
+        }
+      ]
+    },
+    {
+      "name": "B 5deg disocclusion strip left invalid (ring holes grow)",
+      "ok": true,
+      "detail": {
+        "identity": 2233,
+        "orbit": 9658
+      }
+    },
+    {
+      "name": "B 5deg no stretch: box-coloured pixels do not grow > 15%",
+      "ok": true,
+      "detail": {
+        "source": 33618,
+        "orbit": 32087
+      }
+    },
+    {
+      "name": "B 8deg pivot analytic shift < 0.01 px",
+      "ok": true,
+      "detail": 0.00001
+    },
+    {
+      "name": "B 8deg pivot dot stays put (<= 2 px)",
+      "ok": true,
+      "detail": {
+        "dx": 0,
+        "dy": -0.11,
+        "n": [
+          1542,
+          1826
+        ]
+      }
+    },
+    {
+      "name": "B 8deg pivot dot vs ground truth <= 2 px",
+      "ok": true,
+      "detail": 0.09
+    },
+    {
+      "name": "B 8deg debug validity view is two-colour",
+      "ok": true,
+      "detail": true
+    },
+    {
+      "name": "B 8deg differential parallax box top vs table >= 3 px",
+      "ok": true,
+      "detail": 24.1
+    },
+    {
+      "name": "B 8deg box top centroid vs ray-cast ground truth <= 3 px",
+      "ok": true,
+      "detail": [
+        1.4,
+        {
+          "dx": 0,
+          "dy": 29.22
+        }
+      ]
+    },
+    {
+      "name": "B 8deg disocclusion strip left invalid (ring holes grow)",
+      "ok": true,
+      "detail": {
+        "identity": 2233,
+        "orbit": 10369
+      }
+    },
+    {
+      "name": "B 8deg no stretch: box-coloured pixels do not grow > 15%",
+      "ok": true,
+      "detail": {
+        "source": 33618,
+        "orbit": 33251
+      }
+    },
+    {
+      "name": "C identity RGB mean abs error <= 4 (0..255)",
+      "ok": true,
+      "detail": 0
+    },
+    {
+      "name": "C identity depth code error <= 2",
+      "ok": true,
+      "detail": 0
+    },
+    {
+      "name": "C identity not flipped/mirrored (flip error >= 5x)",
+      "ok": true,
+      "detail": [
+        121.25763764471343,
+        121.32338859319837
+      ]
+    },
+    {
+      "name": "C 5deg pivot analytic shift < 0.01 px",
+      "ok": true,
+      "detail": 0
+    },
+    {
+      "name": "C 5deg pivot dot stays put (<= 2 px)",
+      "ok": true,
+      "detail": {
+        "dx": -0.01,
+        "dy": 0.32,
+        "n": [
+          5884,
+          5837
+        ]
+      }
+    },
+    {
+      "name": "C 5deg pivot dot vs ground truth <= 2 px",
+      "ok": true,
+      "detail": 0.12
+    },
+    {
+      "name": "C 5deg debug validity view is two-colour",
+      "ok": true
+    },
+    {
+      "name": "C 8deg pivot analytic shift < 0.01 px",
+      "ok": true,
+      "detail": 0.00001
+    },
+    {
+      "name": "C 8deg pivot dot stays put (<= 2 px)",
+      "ok": true,
+      "detail": {
+        "dx": -0.01,
+        "dy": 0.48,
+        "n": [
+          5884,
+          5805
+        ]
+      }
+    },
+    {
+      "name": "C 8deg pivot dot vs ground truth <= 2 px",
+      "ok": true,
+      "detail": 0.15
+    },
+    {
+      "name": "C 8deg debug validity view is two-colour",
+      "ok": true,
+      "detail": true
+    }
+  ]
+}

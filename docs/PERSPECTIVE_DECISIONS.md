@@ -64,3 +64,11 @@ goes live; the glass reveal never waits on depth. Crease thresholds scale with o
 terraces are not read as creases (see docs/evidence/perspective, ramp check). Normal term is +-2% at most; crease max ~22%.
 All constants are private in MiniatureFilter (DEPTH_K 1.2, DEPTH_SHADE 0.18, TAP_PX 8, depth weight 0.7 vs band 0.3).
 Ceiling: 8-bit inverse depth is coarse beyond ~3 m (q = 1.5% of z per metre); upgrade path = side R16 texture keyed by frame.
+
+## Integration (25 Nov, conductor)
+- Lanes merged: w/perspective (G0/G1) + w/perspective-mesh (G2/G3). Lane B's math file renamed PerspectiveMesh.kt (both lanes created PerspectiveMath.kt).
+- Contract change: SceneStage.contextLost() (default no-op). MiniatureFilter no longer inits the stage in initGlFilter, so flag OFF
+  allocates nothing; a replaced context forgets stage GL names instead of deleting ids the new context may have reissued.
+- Mesh edge rule also ignores steps <= 1.5 8-bit code steps (0.023 z^2), so far scenes don't shatter into holes on quantisation.
+- Stage holes that the 3x3 fill can't close keep alpha 0 (invalid) but take the original camera pixel, never black.
+- Aperture for coverage = full frame (stricter than the container interior). Feed GlassFilter's hole box if lift is too shy.
