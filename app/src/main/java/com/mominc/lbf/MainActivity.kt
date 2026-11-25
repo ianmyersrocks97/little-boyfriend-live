@@ -518,7 +518,8 @@ class MainActivity : Activity(), ConnectChecker {
   private fun assetText(path: String) = runCatching { assets.open(path).use { String(it.readBytes(), Charsets.UTF_8) } }.getOrNull()
 
   private fun loadMaterials() {
-    val debug = applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE != 0
+    // The public download is a debuggable build, so candidates need an explicit lab launch: adb shell am start -n com.mominc.littleboyfriend/com.mominc.lbf.MainActivity --ez lab true
+    val debug = applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE != 0 && intent?.getBooleanExtra("lab", false) == true
     val reg = MaterialRegistry.parse(assetText("${MaterialRegistry.DIR}/materials.json")) +
       (if (debug) MaterialRegistry.parse(assetText("shaders/material_test/materials.json"), "shaders/material_test") else MaterialRegistry.EMPTY)
     filter.materialRegistry = reg; filter.materialDebug = debug

@@ -1,0 +1,55 @@
+== stained_glass (com.mominc.littleboyfriend
+com.mominc.lbf.MainActivity)
+11-24 20:34:37.665 22254 22484 I LBF     : MATCOUNT mat=stained_glass pose_accepted=41 material_executions=41 cache_reuse=17 presented_output=58 switches=1
+11-24 20:34:38.623 22254 22484 I LBF     : MATCOUNT mat=stained_glass pose_accepted=44 material_executions=44 cache_reuse=17 presented_output=61 switches=1
+11-24 20:34:39.622 22254 22484 I LBF     : MATCOUNT mat=stained_glass pose_accepted=50 material_executions=50 cache_reuse=25 presented_output=75 switches=1
+== cross_stitch (com.mominc.littleboyfriend
+com.mominc.lbf.MainActivity)
+11-24 20:35:13.159 22821 22940 I LBF     : MATCOUNT mat=cross_stitch pose_accepted=60 material_executions=60 cache_reuse=38 presented_output=98 switches=1
+11-24 20:35:14.470 22821 22940 I LBF     : MATCOUNT mat=cross_stitch pose_accepted=66 material_executions=66 cache_reuse=39 presented_output=105 switches=1
+11-24 20:35:15.675 22821 22940 I LBF     : MATCOUNT mat=cross_stitch pose_accepted=68 material_executions=68 cache_reuse=39 presented_output=107 switches=1
+== knit (com.mominc.littleboyfriend
+com.mominc.lbf.MainActivity)
+11-24 20:35:49.477 23416 23560 I LBF     : MATCOUNT mat=knit pose_accepted=36 material_executions=36 cache_reuse=6 presented_output=42 switches=1
+11-24 20:35:50.535 23416 23560 I LBF     : MATCOUNT mat=knit pose_accepted=38 material_executions=38 cache_reuse=8 presented_output=46 switches=1
+11-24 20:35:51.687 23416 23560 I LBF     : MATCOUNT mat=knit pose_accepted=42 material_executions=42 cache_reuse=10 presented_output=52 switches=1
+== toy_bricks (com.mominc.littleboyfriend
+com.mominc.lbf.MainActivity)
+11-24 20:36:24.325 23916 24033 I LBF     : MATCOUNT mat=toy_bricks pose_accepted=50 material_executions=50 cache_reuse=27 presented_output=77 switches=1
+11-24 20:36:25.751 23916 24033 I LBF     : MATCOUNT mat=toy_bricks pose_accepted=53 material_executions=53 cache_reuse=27 presented_output=80 switches=1
+11-24 20:36:26.930 23916 24033 I LBF     : MATCOUNT mat=toy_bricks pose_accepted=57 material_executions=57 cache_reuse=31 presented_output=88 switches=1
+== wax_crayon (com.mominc.littleboyfriend
+com.mominc.lbf.MainActivity)
+11-24 20:36:58.978 24447 24567 I LBF     : MATCOUNT mat=wax_crayon pose_accepted=38 material_executions=38 cache_reuse=9 presented_output=47 switches=1
+11-24 20:37:00.327 24447 24567 I LBF     : MATCOUNT mat=wax_crayon pose_accepted=40 material_executions=40 cache_reuse=9 presented_output=49 switches=1
+11-24 20:37:01.325 24447 24567 I LBF     : MATCOUNT mat=wax_crayon pose_accepted=41 material_executions=41 cache_reuse=9 presented_output=50 switches=1
+== clay (com.mominc.littleboyfriend
+com.mominc.lbf.MainActivity)
+11-24 20:37:38.131 24896 25020 I LBF     : MATCOUNT mat=clay pose_accepted=32 material_executions=32 cache_reuse=7 presented_output=39 switches=1
+11-24 20:37:39.403 24896 25020 I LBF     : MATCOUNT mat=clay pose_accepted=35 material_executions=35 cache_reuse=8 presented_output=43 switches=1
+11-24 20:37:40.486 24896 25020 I LBF     : MATCOUNT mat=clay pose_accepted=38 material_executions=38 cache_reuse=8 presented_output=46 switches=1
+== felt (com.mominc.littleboyfriend
+com.mominc.lbf.MainActivity)
+11-24 20:38:19.199 25424 25550 I LBF     : MATCOUNT mat=felt pose_accepted=49 material_executions=49 cache_reuse=12 presented_output=61 switches=1
+11-24 20:38:20.314 25424 25550 I LBF     : MATCOUNT mat=felt pose_accepted=51 material_executions=51 cache_reuse=14 presented_output=65 switches=1
+11-24 20:38:21.775 25424 25550 I LBF     : MATCOUNT mat=felt pose_accepted=54 material_executions=54 cache_reuse=16 presented_output=70 switches=1
+== printed_comic (com.mominc.littleboyfriend
+com.mominc.lbf.MainActivity)
+11-24 20:39:01.993 26105 26233 I LBF     : MATCOUNT mat=printed_comic pose_accepted=53 material_executions=53 cache_reuse=16 presented_output=69 switches=1
+11-24 20:39:03.190 26105 26233 I LBF     : MATCOUNT mat=printed_comic pose_accepted=56 material_executions=56 cache_reuse=16 presented_output=72 switches=1
+11-24 20:39:04.574 26105 26233 I LBF     : MATCOUNT mat=printed_comic pose_accepted=59 material_executions=59 cache_reuse=16 presented_output=75 switches=1
+== gouache (com.mominc.littleboyfriend
+com.mominc.lbf.MainActivity)
+11-24 20:39:46.475 26702 26825 I LBF     : MATCOUNT mat=gouache pose_accepted=56 material_executions=56 cache_reuse=26 presented_output=82 switches=1
+11-24 20:39:47.590 26702 26825 I LBF     : MATCOUNT mat=gouache pose_accepted=60 material_executions=60 cache_reuse=27 presented_output=87 switches=1
+11-24 20:39:48.682 26702 26825 I LBF     : MATCOUNT mat=gouache pose_accepted=63 material_executions=63 cache_reuse=28 presented_output=91 switches=1
+== crosshatch_ink (com.mominc.littleboyfriend
+com.mominc.lbf.MainActivity)
+11-24 20:40:26.973 27287 27422 I LBF     : MATCOUNT mat=crosshatch_ink pose_accepted=63 material_executions=63 cache_reuse=22 presented_output=85 switches=1
+11-24 20:40:28.302 27287 27422 I LBF     : MATCOUNT mat=crosshatch_ink pose_accepted=67 material_executions=67 cache_reuse=23 presented_output=90 switches=1
+11-24 20:40:29.458 27287 27422 I LBF     : MATCOUNT mat=crosshatch_ink pose_accepted=70 material_executions=70 cache_reuse=25 presented_output=95 switches=1
+== watercolor (com.mominc.littleboyfriend
+com.mominc.lbf.MainActivity)
+11-24 20:41:09.039 27923 28046 I LBF     : MATCOUNT mat=watercolor pose_accepted=54 material_executions=54 cache_reuse=22 presented_output=76 switches=1
+11-24 20:41:10.267 27923 28046 I LBF     : MATCOUNT mat=watercolor pose_accepted=56 material_executions=56 cache_reuse=22 presented_output=78 switches=1
+11-24 20:41:12.134 27923 28046 I LBF     : MATCOUNT mat=watercolor pose_accepted=60 material_executions=60 cache_reuse=24 presented_output=84 switches=1
