@@ -20,3 +20,6 @@ Unit tests 142 -> 147, 0 failures. CPU-vs-GPU glyph ids 100% on 7 cell-aligned f
 Real phone / emulator rendering, GPU time (plan target p95 <= 8 ms), thermal, 10-minute runs, MP4 export and A/V sync, front camera, flicker/hysteresis in live motion, mediump-only GPUs (index maths is small integers; coordinate maths asks for highp and falls back to mediump).
 ## Known limits
 Thin red/blue strokes may smear in 4:2:0 encoding (unverified). Brightness is lower than Original (glyph ink 0..42%). Grid anchored bottom-left; a partial cell is cropped at the top/right. Held pose size on device decides cell px (5x8 at 720x1280).
+
+## APK
+`dist/LittleBoyfriendLIVE-0.13.0-debug.apk` (gitignored), versionName 0.13.0 / versionCode 14, 95,687,958 bytes, sha256 `19fd643bc934b9d4cb600fc586f86c8b0dee9bdf7c87812eac85f7f052197bd7`. Not installed on a phone or emulator (emulator attempt skipped).
