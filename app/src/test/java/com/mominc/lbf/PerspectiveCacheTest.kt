@@ -47,9 +47,11 @@ class PerspectiveCacheTest {
 
   @Test fun agreementPassOncePerDepthTimestamp() {
     val c = SurfaceCache()
-    assertFalse(c.agreementDue(0))
-    assertTrue(c.agreementDue(5)); c.markAgreement(5)
-    assertFalse(c.agreementDue(5)); assertTrue(c.agreementDue(6))
+    assertFalse(c.agreementDue(0, 0))
+    assertTrue(c.agreementDue(5, 0)); c.markAgreement(5, 0)
+    assertFalse("same timestamp", c.agreementDue(5, 500 * MS))
+    assertFalse("new timestamp but inside the 100 ms gap (10 Hz cap)", c.agreementDue(6, 50 * MS))
+    assertTrue(c.agreementDue(6, 150 * MS))
   }
 
   // ---- TTL / eviction order
@@ -77,6 +79,13 @@ class PerspectiveCacheTest {
     c.slots[2].aliveFrac = 1f
     assertEquals("else the oldest", 0, ins(c, 3000, pose(x = 3f), 100))
     assertEquals(4, c.count)
+  }
+
+  @Test fun motionMuteEndsWhenTheCacheEmpties() {
+    val c = SurfaceCache(); val i = ins(c, 0, pose(), 1); c.applyStats(i, 0.5f, 0.9f, 0f)
+    c.applyMotion(0.5f, 0.3f, 1); assertTrue(c.suppressed)
+    c.expire(5000 * MS, pose(), null); assertEquals(0, c.count); assertFalse("must not stay muted forever", c.suppressed)
+    assertTrue(c.shouldInsert(5000 * MS, pose(x = 1f), 9, 0f))
   }
 
   @Test fun mostlyInvalidatedKeyframeIsEvictedAfterItWasChecked() {

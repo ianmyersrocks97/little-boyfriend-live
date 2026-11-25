@@ -137,6 +137,7 @@ class SurfaceCache(val maxSlots: Int = CacheConst.SLOTS) {
   private var lastInsertNs = Long.MIN_VALUE / 2
   private var lastInsertDepthTs = 0L
   private var lastAgreeDepthTs = 0L
+  private var lastAgreeNs = Long.MIN_VALUE / 2
   private val lastKeyC2w = FloatArray(16)
   private var haveLastKey = false
   private var lastKeyFrac = 0f
@@ -154,7 +155,7 @@ class SurfaceCache(val maxSlots: Int = CacheConst.SLOTS) {
 
   fun clear() {
     for (s in slots) s.used = false
-    haveLastKey = false; lastInsertNs = Long.MIN_VALUE / 2; lastInsertDepthTs = 0L; lastAgreeDepthTs = 0L; lastKeyFrac = 0f; suppressed = false
+    haveLastKey = false; lastInsertNs = Long.MIN_VALUE / 2; lastInsertDepthTs = 0L; lastAgreeDepthTs = 0L; lastAgreeNs = Long.MIN_VALUE / 2; lastKeyFrac = 0f; suppressed = false
   }
 
   /** Epoch change (tracking reset / camera switch / pause-resume) or lost tracking clears everything. Returns true when the cache is usable. */
@@ -181,6 +182,7 @@ class SurfaceCache(val maxSlots: Int = CacheConst.SLOTS) {
       }
       if (drop) { s.used = false; evictions++ }
     }
+    if (count == 0) suppressed = false // nothing left to judge motion from: do not stay muted forever
   }
 
   /**
@@ -221,9 +223,9 @@ class SurfaceCache(val maxSlots: Int = CacheConst.SLOTS) {
 
   val lastKeyValidFrac: Float get() = lastKeyFrac
 
-  /** An agreement pass is due only on a NEW depth timestamp (never twice for one). */
-  fun agreementDue(depthTsNs: Long) = depthTsNs != 0L && depthTsNs != lastAgreeDepthTs
-  fun markAgreement(depthTsNs: Long) { lastAgreeDepthTs = depthTsNs }
+  /** An agreement pass is due only on a NEW depth timestamp (never twice for one) and at most every [CacheConst.OBS_GAP_MS] (<= 10 Hz: bounds passes and the 2 KB stats readback). */
+  fun agreementDue(depthTsNs: Long, nowNs: Long) = depthTsNs != 0L && depthTsNs != lastAgreeDepthTs && nowNs - lastAgreeNs >= CacheConst.OBS_GAP_MS * 1_000_000L
+  fun markAgreement(depthTsNs: Long, nowNs: Long) { lastAgreeDepthTs = depthTsNs; lastAgreeNs = nowNs }
 
   /** A pass may count as an independent observation for slot [i] only [CacheConst.OBS_GAP_MS] after its last one. */
   fun canObserve(i: Int, nowNs: Long) = slots[i].used && nowNs - slots[i].lastObsNs >= CacheConst.OBS_GAP_MS * 1_000_000L

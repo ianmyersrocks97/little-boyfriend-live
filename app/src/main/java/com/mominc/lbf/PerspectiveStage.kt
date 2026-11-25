@@ -432,6 +432,7 @@ class PerspectiveStage(
     slotGl[i]?.let { return it }
     val g = KeySlotGl(Target(kw, kh, depth = false, linear = true), Target(kw, kh, depth = false, linear = false), Target(kw, kh, depth = false, linear = false))
     slotGl[i] = g; cacheBytes += CacheBudget.slotBytes(kw, kh)
+    check(cacheBytes <= CacheConst.HARD_CAP_BYTES) { "cache over 32 MB" }
     return g
   }
 
@@ -443,7 +444,7 @@ class PerspectiveStage(
       ensureCacheGl()
       val now = meta.timestampNs; val tsd = meta.depthTimestampNs
       cache.expire(now, meta.cameraToWorld, if (havePivot) pivotCam else null)
-      if (cache.agreementDue(tsd)) { runAgreement(src, meta, now); cache.markAgreement(tsd) }
+      if (cache.agreementDue(tsd, now)) { runAgreement(src, meta, now); cache.markAgreement(tsd, now) }
       val frac = if (havePivot) pivot.fraction else 0f
       if (cache.shouldInsert(now, meta.cameraToWorld, tsd, if (havePivot) frac - cache.lastKeyValidFrac else 0f)) insertKeyframe(src, meta, tsd, frac)
       if (cache.suppressed) return false
