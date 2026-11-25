@@ -1,5 +1,5 @@
 {
- "generated": "2026-11-25T03:44:57.451Z",
+ "generated": "2026-11-25T03:52:19.302Z",
  "registryVersion": "m1",
  "gl": {
   "renderer1": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)",
@@ -26,7 +26,14 @@
    "crosshatch_ink.glsl": "ok",
    "watercolor.glsl": "ok",
    "kuwahara.glsl": "ok",
-   "kuwahara_oil.glsl": "ok"
+   "kuwahara_oil.glsl": "ok",
+   "stained_glass.glsl": "ok",
+   "mosaic_tiles.glsl": "ok",
+   "cross_stitch.glsl": "ok",
+   "knit.glsl": "ok",
+   "toy_bricks.glsl": "ok",
+   "wax_crayon.glsl": "ok",
+   "linocut.glsl": "ok"
   },
   "webgl2": {
    "base_h.glsl": "ok",
@@ -45,7 +52,14 @@
    "crosshatch_ink.glsl": "ok",
    "watercolor.glsl": "ok",
    "kuwahara.glsl": "ok",
-   "kuwahara_oil.glsl": "ok"
+   "kuwahara_oil.glsl": "ok",
+   "stained_glass.glsl": "ok",
+   "mosaic_tiles.glsl": "ok",
+   "cross_stitch.glsl": "ok",
+   "knit.glsl": "ok",
+   "toy_bricks.glsl": "ok",
+   "wax_crayon.glsl": "ok",
+   "linocut.glsl": "ok"
   }
  },
  "sheets": [
@@ -76,73 +90,122 @@
   "gouache": 0,
   "crosshatch_ink": 0,
   "watercolor": 0,
-  "kuwahara_oil": 0
+  "kuwahara_oil": 0,
+  "stained_glass": 0,
+  "mosaic_tiles": 0,
+  "cross_stitch": 0,
+  "knit": 0,
+  "toy_bricks": 0,
+  "wax_crayon": 0,
+  "linocut": 0
  },
  "timing1080": {
   "anime_cel": {
-   "median": 65.3,
-   "p95": 69.6,
-   "min": 53.4,
+   "median": 72.1,
+   "p95": 77.4,
+   "min": 65.1,
    "kind": "wall(gl.finish+readPixels)"
   },
   "graphite": {
-   "median": 135.4,
-   "p95": 144.3,
-   "min": 124.2,
+   "median": 150.6,
+   "p95": 158.1,
+   "min": 134.4,
    "kind": "wall(gl.finish+readPixels)"
   },
   "soft_pixel": {
-   "median": 39.3,
-   "p95": 44.7,
-   "min": 25,
+   "median": 42.3,
+   "p95": 46.2,
+   "min": 25.8,
    "kind": "wall(gl.finish+readPixels)"
   },
   "clay": {
-   "median": 167.8,
-   "p95": 177.8,
-   "min": 162.8,
+   "median": 199.6,
+   "p95": 209.9,
+   "min": 164.1,
    "kind": "wall(gl.finish+readPixels)"
   },
   "felt": {
-   "median": 215.9,
-   "p95": 233.4,
-   "min": 197,
+   "median": 252.9,
+   "p95": 261.6,
+   "min": 240.6,
    "kind": "wall(gl.finish+readPixels)"
   },
   "paper_cutout": {
-   "median": 62.5,
-   "p95": 66.2,
-   "min": 59.6,
+   "median": 73.9,
+   "p95": 79.9,
+   "min": 64.3,
    "kind": "wall(gl.finish+readPixels)"
   },
   "printed_comic": {
-   "median": 105.9,
-   "p95": 111.4,
-   "min": 78.9,
+   "median": 124.5,
+   "p95": 129.2,
+   "min": 93.1,
    "kind": "wall(gl.finish+readPixels)"
   },
   "gouache": {
-   "median": 119.1,
-   "p95": 129,
-   "min": 102.3,
+   "median": 143.9,
+   "p95": 154.7,
+   "min": 100.1,
    "kind": "wall(gl.finish+readPixels)"
   },
   "crosshatch_ink": {
-   "median": 137.6,
-   "p95": 144.1,
-   "min": 131.5,
+   "median": 162.1,
+   "p95": 166.8,
+   "min": 108.9,
    "kind": "wall(gl.finish+readPixels)"
   },
   "watercolor": {
-   "median": 130,
-   "p95": 137.1,
-   "min": 122.7,
+   "median": 154.6,
+   "p95": 157.9,
+   "min": 130.9,
    "kind": "wall(gl.finish+readPixels)"
   },
   "kuwahara_oil": {
-   "median": 190.7,
-   "p95": 205.2,
-   "min": 116.8,
+   "median": 208,
+   "p95": 224.8,
+   "min": 151.9,
+   "kind": "wall(gl.finish+readPixels)"
+  },
+  "stained_glass": {
+   "median": 214.3,
+   "p95": 220.3,
+   "min": 201.7,
+   "kind": "wall(gl.finish+readPixels)"
+  },
+  "mosaic_tiles": {
+   "median": 34.3,
+   "p95": 41.5,
+   "min": 30.6,
+   "kind": "wall(gl.finish+readPixels)"
+  },
+  "cross_stitch": {
+   "median": 27.4,
+   "p95": 29.6,
+   "min": 24.2,
+   "kind": "wall(gl.finish+readPixels)"
+  },
+  "knit": {
+   "median": 33.1,
+   "p95": 39,
+   "min": 30.4,
+   "kind": "wall(gl.finish+readPixels)"
+  },
+  "toy_bricks": {
+   "median": 32,
+   "p95": 35.7,
+   "min": 27.9,
+   "kind": "wall(gl.finish+readPixels)"
+  },
+  "wax_crayon": {
+   "median": 101.3,
+   "p95": 110.5,
+   "min": 71,
+   "kind": "wall(gl.finish+readPixels)"
+  },
+  "linocut": {
+   "median": 103.8,
+   "p95": 107.4,
+   "min": 78.9,
    "kind": "wall(gl.finish+readPixels)"
   }
  },
@@ -192,6 +255,34 @@
      "ratioVsSource": 0
     },
     "kuwahara_oil": {
+     "flicker": 0,
+     "ratioVsSource": 0
+    },
+    "stained_glass": {
+     "flicker": 0,
+     "ratioVsSource": 0
+    },
+    "mosaic_tiles": {
+     "flicker": 0,
+     "ratioVsSource": 0
+    },
+    "cross_stitch": {
+     "flicker": 0,
+     "ratioVsSource": 0
+    },
+    "knit": {
+     "flicker": 0,
+     "ratioVsSource": 0
+    },
+    "toy_bricks": {
+     "flicker": 0,
+     "ratioVsSource": 0
+    },
+    "wax_crayon": {
+     "flicker": 0,
+     "ratioVsSource": 0
+    },
+    "linocut": {
      "flicker": 0,
      "ratioVsSource": 0
     }
@@ -244,6 +335,34 @@
     "kuwahara_oil": {
      "flicker": 0.273,
      "ratioVsSource": 0.91
+    },
+    "stained_glass": {
+     "flicker": 0.242,
+     "ratioVsSource": 0.8
+    },
+    "mosaic_tiles": {
+     "flicker": 0.221,
+     "ratioVsSource": 0.73
+    },
+    "cross_stitch": {
+     "flicker": 0.232,
+     "ratioVsSource": 0.77
+    },
+    "knit": {
+     "flicker": 0.252,
+     "ratioVsSource": 0.84
+    },
+    "toy_bricks": {
+     "flicker": 0.214,
+     "ratioVsSource": 0.71
+    },
+    "wax_crayon": {
+     "flicker": 0.222,
+     "ratioVsSource": 0.74
+    },
+    "linocut": {
+     "flicker": 0.108,
+     "ratioVsSource": 0.36
     }
    }
   },
@@ -294,6 +413,34 @@
     "kuwahara_oil": {
      "flicker": 0.765,
      "ratioVsSource": 0.27
+    },
+    "stained_glass": {
+     "flicker": 0.956,
+     "ratioVsSource": 0.34
+    },
+    "mosaic_tiles": {
+     "flicker": 0.538,
+     "ratioVsSource": 0.19
+    },
+    "cross_stitch": {
+     "flicker": 0.499,
+     "ratioVsSource": 0.18
+    },
+    "knit": {
+     "flicker": 0.628,
+     "ratioVsSource": 0.23
+    },
+    "toy_bricks": {
+     "flicker": 0.586,
+     "ratioVsSource": 0.21
+    },
+    "wax_crayon": {
+     "flicker": 0.794,
+     "ratioVsSource": 0.28
+    },
+    "linocut": {
+     "flicker": 0.662,
+     "ratioVsSource": 0.24
     }
    }
   },
@@ -344,6 +491,34 @@
     "kuwahara_oil": {
      "flicker": 1.445,
      "ratioVsSource": 0.22
+    },
+    "stained_glass": {
+     "flicker": 1.929,
+     "ratioVsSource": 0.29
+    },
+    "mosaic_tiles": {
+     "flicker": 1.174,
+     "ratioVsSource": 0.18
+    },
+    "cross_stitch": {
+     "flicker": 1.05,
+     "ratioVsSource": 0.16
+    },
+    "knit": {
+     "flicker": 1.41,
+     "ratioVsSource": 0.21
+    },
+    "toy_bricks": {
+     "flicker": 1.183,
+     "ratioVsSource": 0.18
+    },
+    "wax_crayon": {
+     "flicker": 1.555,
+     "ratioVsSource": 0.23
+    },
+    "linocut": {
+     "flicker": 1.247,
+     "ratioVsSource": 0.19
     }
    }
   }
