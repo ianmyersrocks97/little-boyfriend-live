@@ -18,4 +18,10 @@ Everything below is UNVERIFIED until you run it: no phone was available. The swi
 12. **Toggle off = original.** Diag > `Perspective: ON` to turn it off. Camera is the normal Camera2 again, Diag says `Perspective: off`, the status line has no AR text, zoom works. Force-stop and reopen: still off.
 13. **Refusals.** While recording (or LIVE) try the toggle: it must say `Stop recording/stream first` and not switch.
 
+## Phases 2-5 (only after steps 1-5 look right)
+14. **Mesh at identity.** Diag: `Depth mesh` ON, `Virtual lift` OFF. The picture must look the same as step 5 (same framing, no shimmer, no black outlines on edges). Diag shows a `Mesh:` line with `id` and `cov` near 95-100%. Debug VALIDITY: thin red lines only along real depth edges.
+15. **Virtual lift.** `Virtual lift` ON. Hold the phone low (looking almost straight ahead) at a table with objects: the view should tilt a little more top-down (a few degrees, never a flip), tops of objects show slightly more. Diag `Mesh:` line: `pitch NN lift a/b`. Point steeply down (>60 deg): lift goes to 0, no warping. Fast pan or a hand in front: lift drops back quickly, no smeared stretching.
+16. **Textures 3D.** `Textures 3D` ON, pick Toy Bricks, Cross-Stitch, Crosshatch Ink, Knitted, then the new Woven Burlap / Corduroy / Embroidery / Crochet / Corrugated Cardboard. On a table and a wall the pattern should lie along the surface (foreshortened on the table, upright on the wall), same size as before at the focus distance. Turn it OFF: every old look identical to 0.13.0.
+17. **Surface cache.** `Surface cache` ON (with mesh + lift). Sweep the phone gently side to side over a still tabletop for 2 s, then hold low: coverage (`cov`) should be higher than with cache OFF and the lift can go a bit higher. Wave a hand through and pull it away: no ghost hand left behind after ~3 s.
+
 Report: phone model, steps that failed, a screen recording of step 3 (alignment is the key unknown), the Diag line from step 2 and 11.

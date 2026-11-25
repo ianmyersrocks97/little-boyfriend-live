@@ -1,5 +1,5 @@
 {
- "commit": "a5d594d",
+ "commit": "fc8b5f9",
  "base": "a5d594d",
  "size": [
   720,
@@ -615,58 +615,58 @@
  },
  "timing": {
   "felt": {
-   "legacyMs": 91.9,
-   "surfaceMs": 160.1,
+   "legacyMs": 89,
+   "surfaceMs": 140.2,
    "note": "SwiftShader CPU wall time at 720x1280, NOT a phone GPU number"
   },
   "crosshatch_ink": {
-   "legacyMs": 57.2,
-   "surfaceMs": 98.9,
+   "legacyMs": 50,
+   "surfaceMs": 85.8,
    "note": "SwiftShader CPU wall time at 720x1280, NOT a phone GPU number"
   },
   "mosaic_tiles": {
-   "legacyMs": 14.3,
-   "surfaceMs": 79.5,
+   "legacyMs": 12.6,
+   "surfaceMs": 72.2,
    "note": "SwiftShader CPU wall time at 720x1280, NOT a phone GPU number"
   },
   "cross_stitch": {
-   "legacyMs": 12.4,
-   "surfaceMs": 73.1,
+   "legacyMs": 9.2,
+   "surfaceMs": 59,
    "note": "SwiftShader CPU wall time at 720x1280, NOT a phone GPU number"
   },
   "knit": {
-   "legacyMs": 16.9,
-   "surfaceMs": 82.2,
+   "legacyMs": 14.2,
+   "surfaceMs": 82.1,
    "note": "SwiftShader CPU wall time at 720x1280, NOT a phone GPU number"
   },
   "toy_bricks": {
-   "legacyMs": 11.6,
-   "surfaceMs": 70.2,
+   "legacyMs": 12.8,
+   "surfaceMs": 72.5,
    "note": "SwiftShader CPU wall time at 720x1280, NOT a phone GPU number"
   },
   "burlap": {
-   "legacyMs": 10,
-   "surfaceMs": 53.2,
+   "legacyMs": 10.4,
+   "surfaceMs": 51,
    "note": "SwiftShader CPU wall time at 720x1280, NOT a phone GPU number"
   },
   "corduroy": {
-   "legacyMs": 9.7,
-   "surfaceMs": 51.4,
+   "legacyMs": 6.7,
+   "surfaceMs": 49.7,
    "note": "SwiftShader CPU wall time at 720x1280, NOT a phone GPU number"
   },
   "embroidery": {
-   "legacyMs": 17.7,
-   "surfaceMs": 71.2,
+   "legacyMs": 17.1,
+   "surfaceMs": 69.8,
    "note": "SwiftShader CPU wall time at 720x1280, NOT a phone GPU number"
   },
   "crochet": {
-   "legacyMs": 8.5,
-   "surfaceMs": 58.8,
+   "legacyMs": 11.8,
+   "surfaceMs": 59.1,
    "note": "SwiftShader CPU wall time at 720x1280, NOT a phone GPU number"
   },
   "cardboard": {
-   "legacyMs": 9.8,
-   "surfaceMs": 53.7,
+   "legacyMs": 10.4,
+   "surfaceMs": 54.1,
    "note": "SwiftShader CPU wall time at 720x1280, NOT a phone GPU number"
   }
  }

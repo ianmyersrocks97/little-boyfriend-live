@@ -1,3 +1,14 @@
+# CHECKPOINT - 2026-11-25 (v0.14.0, branch w/perspective, Miniature Perspective Phases 0-5, all flags OFF by default)
+
+**Commit:** see `git log -1 w/perspective`. **Rollback = 04b503f** (live 0.13.0). Not pushed, not on the site.
+APK dist/LittleBoyfriendLIVE-0.14.0-debug.apk sha256 81f71d9dd8a5fdb3d0aeb7a0fff2feea164a5aa716b5d314dfec20d0b888e81f.
+Lanes merged: w/perspective (G0/G1) + w/perspective-mesh (G2/G3) + w/perspective-mat (G4) + w/perspective-cache (G5).
+Unit tests 226/226. WebGL (swiftshader): depth focus 18/18, mesh/lift 41/41, cache 15/15, materials 86 compiles + 114/114 flag-off pixel-identical renders.
+Dev toggles in Gear > Diag: Perspective (kill switch), Depth focus, Depth mesh, Virtual lift, Textures 3D, Surface cache, Debug view.
+Every gate is UNVERIFIED on hardware (no phone connected). Device list: docs/PERSPECTIVE_DEVICE_TESTS.md (steps 1-17).
+"Quilted" in the plan has no matching look; Cross-Stitch got the quilting upgrade (needs Ian's confirmation).
+
+---
 # CHECKPOINT - 2026-11-25 (v0.14.0, branch w/perspective, Miniature Perspective Phase 0 + 1)
 
 **Base:** 579e64c (= 04b503f live 0.13.0 + plan/contract). **Rollback = 04b503f** (0.13.0). Not pushed. APK dist/LittleBoyfriendLIVE-0.14.0-debug.apk (versionCode 15, dist git-ignored), sha256 8b484e01e47152f2a3eb128f48b5a4c9e5f343e94b6b7c3590a728925ebceeed (debug build, ~97 MB incl. ARCore natives).
