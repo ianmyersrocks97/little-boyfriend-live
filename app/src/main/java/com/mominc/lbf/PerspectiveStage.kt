@@ -158,7 +158,7 @@ class PerspectiveStage(
     if (width != w || height != h) init(width, height) // size change: rebuild targets (also re-checks VTF)
     if (!vtfOk || failed != null) return passThrough(srcTex, "disabled", 0f)
     val t0 = clockMs()
-    val q1 = ladder.tick(t0, thermal)
+    ladder.tick(t0, thermal)
     if (!ladder.meshOn) return passThrough(srcTex, if (thermal) "thermal" else "Q1")
     if (meta == null || !meta.depthLive) return passThrough(srcTex, "no depth")
     return try { render(srcTex, meta, t0) } catch (e: Exception) { fail(e); srcTex }
