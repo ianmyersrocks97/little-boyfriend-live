@@ -9,7 +9,7 @@ const root = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const out = join(root, 'dist/site/little-boyfriend/app');
 rmSync(out, { recursive: true, force: true });
 mkdirSync(out, { recursive: true });
-const skip = p => /[\/]dev([\/]|$)/.test(p) || /(PROVENANCE|README)\.md$/.test(p) || /effects\.schema\.json$/.test(p);
+const skip = p => /[\\/]dev([\\/]|$)/.test(p) || /(PROVENANCE|README)\.md$/.test(p) || /effects\.schema\.json$/.test(p);
 cpSync(join(root, 'web'), out, { recursive: true, filter: p => !skip(p) });
 console.log(execFileSync(process.execPath, [join(root, 'tools/web/stamp_version.mjs'), out], { encoding: 'utf8' }).trim());
 const size = d => readdirSync(d).reduce((n, f) => { const p = join(d, f); return n + (statSync(p).isDirectory() ? size(p) : statSync(p).size); }, 0);
