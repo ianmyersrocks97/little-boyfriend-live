@@ -1,3 +1,31 @@
+# CHECKPOINT - 2026-11-25 (v0.14.0, branch w/perspective, Miniature Perspective Phase 0 + 1)
+
+**Base:** 579e64c (= 04b503f live 0.13.0 + plan/contract). **Rollback = 04b503f** (0.13.0). Not pushed. APK dist/LittleBoyfriendLIVE-0.14.0-debug.apk (versionCode 15, dist git-ignored), sha256 8b484e01e47152f2a3eb128f48b5a4c9e5f343e94b6b7c3590a728925ebceeed (debug build, ~97 MB incl. ARCore natives).
+
+## What changed
+- Kill switch pref `miniaturePerspective` (default OFF) + phase flags `depthFocus/depthMesh/virtualLift` + DebugView cycle, all in Gear > Diag (no rail/public UI). Refused while recording/streaming. OFF = original Camera2Source, original shaders, no ARCore class touched (activity only calls `ArCoreGate` from the toggle tap / start-up with the pref on).
+- `ArCoreSource : VideoSource` (own thread + EGL, RGBA8888 with 8-bit alpha): session.update() BLOCKING -> OES camera texture -> RootEncoder's SurfaceTexture, depth in alpha (DepthCodec), `FrameMeta` every frame, any failure/surface loss/camera disconnect -> release everything -> Camera2Source. Front camera flips back to Camera2. ARCore 1.57.0 pinned (optional manifest entries, notice added).
+- MiniatureFilter (flag on + depthFocus + Q1 only): held pre-material alpha is the depth; robust median focus depth from a 24x32 alpha readback per fresh pose (200 ms smoothing); CoC proxy blended 70/30 with the band; foreground dilation; crease + faint normal shading; DEPTH/VALIDITY/NORMALS debug views; opaque copy for the material stage; output alpha always 1; `sceneStage` hook (fresh renders, before material, only when depthMesh and a stage is set; init/release owned by the filter).
+- Q0/Q1 controller (3 s up, immediate down; flag off, no tracking, no live depth, stale meta, thermal >= severe -> Q0). Diag line: AR state, tracking, depth live + age + size, tier, camera fps, focus metres, why.
+- Decisions D3-D5 appended to docs/PERSPECTIVE_DECISIONS.md. Contract (Perspective.kt) unchanged.
+
+## Tests / evidence
+- Unit tests 166/166 (19 new in PerspectiveMathTest: codec round trip + GLSL constants + blit encode twin, intrinsics mapping x3 aspect ratios, pose convention + pitch sign, staleness, depth-plane stride packing, config pick, quality hysteresis, focus median/smoothing, band mask, fade). `assembleDebug` OK.
+- `node tools/perspective/shader_check.mjs` (WebGL1 / GLSL ES 1.00, swiftshader): 8 programs compile (7 existing/new + the ARCore blit with the external sampler swapped for sampler2D); 18 pixel checks ALL OK on a synthetic near box on a far plane: focus far -> box blurred, bg sharp; focus box -> box sharp, bg blurred, foreground dilation ring sharp; mix 0 == original composite exactly; crease darkens the groove ~6%, floor ramp with 8-bit terraces < 1.5%; alpha 255 on every path; blit codes == DepthCodec, invalid/off -> 255, no blended codes across the jump. PNGs + contact_sheet.png in docs/evidence/perspective/.
+
+## NOT verified (no device; everything physical)
+ARCore session start/depth on Pixel 10, alpha really surviving SurfaceTexture -> OES sampling, depth/camera coordinate coincidence and orientation (DEBUG DEPTH), pose/intrinsics convention against the real frame, 30 fps pacing and thermal, recording/photo parity, ARCore install flow, source swap timing (front flip, resume), preview-surface teardown join (<= 2.5 s on the main thread), `Image.timestamp` on depth images (assumed = camera frame; 0 treated as current frame), APK size.
+
+## Open risks
+1. Framing assumption D3 (portrait buffer, ROTATION_0 display geometry): if the picture is rotated/mirrored on device, the fix is in ArCoreSource.start (buffer size) or the NDC quad, nothing else.
+2. 8-bit alpha depth terraces beyond ~3 m; bilinear blending of codes at invalid borders (1-2 px). Upgrade: side R16 texture.
+3. ARCore `AUTOMATIC` depth may not exist for the rear camera of some phones: gate refuses, camera stays normal.
+4. Q0 -> Q1 re-renders the held pose once (needsRender) so tier switches don't leave a stale held frame.
+5. ARCore classes can still be loaded by the verifier only if something calls ArCoreGate; OFF path never does.
+
+---
+(previous checkpoint)
+
 # CHECKPOINT - 2026-11-24 (v0.8.0, branch w/memory-universe)
 
 **Contract:** docs/MEMORY_UNIVERSE.md (followed as written). APK dist/LittleBoyfriendLIVE-0.8.0-debug.apk (versionCode 8, dist git-ignored). Unit tests 89/89 (6 new: UniverseSlots + catalog JSON). Not pushed.
