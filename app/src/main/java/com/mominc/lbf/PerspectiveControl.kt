@@ -122,17 +122,31 @@ class LiftController(var smoothMs: Float = 200f, val enter: Float = 0.98f, val s
 }
 
 /**
- * Quality ladder for this lane (spec 9). Levels 0..grids-1 = Q2 (mesh + lift) at 128/96/64 grid; last level = Q1 (stage off).
+ * Quality ladder (spec 9). Levels 0..grids-1 = Q2 (mesh + lift) at 128/96/64 grid; last level = Q1 (stage off).
+ * With [cacheTier] (PerspectiveFlags.surfaceCache) one level is added on top: Q3 = Q2 at the best grid + keyframe cache, so the
+ * failure order is cache off -> live mesh (grid shrinks) -> Q1 depth-only; the stage drops to the legacy camera below Q1.
  * Steps down immediately on thermal (straight to Q1) or when stage p95 over the last [WINDOW] samples exceeds [budgetMs];
- * steps up one level after [cooldownMs] without trouble and (when it can be measured) p95 <= 0.6 x budget.
+ * steps up one level after [cooldownMs] (3-5 s per spec) without trouble and (when it can be measured) p95 <= 0.6 x budget.
  * ponytail: CPU-side ms incl. one sync readback; no GPU timer queries.
  */
 class QualityLadder(var budgetMs: Float = 8f, val cooldownMs: Long = 4000L, val grids: IntArray = intArrayOf(128, 96, 64)) {
   var level = 0; private set
-  private val q1 = grids.size
-  val quality get() = if (level >= q1) Quality.Q1 else Quality.Q2
-  val grid get() = grids[min(level, q1 - 1)]
+  /** True when the Q3 (cache) tier exists above Q2. Toggle with [setCache]. */
+  var cacheTier = false; private set
+  private val q1 get() = grids.size + (if (cacheTier) 1 else 0)
+  val quality get() = if (level >= q1) Quality.Q1 else if (cacheTier && level == 0) Quality.Q3 else Quality.Q2
+  val cacheOn get() = cacheTier && level == 0
+  val grid get() = grids[(level - (if (cacheTier) 1 else 0)).coerceIn(0, grids.size - 1)]
   val meshOn get() = level < q1
+
+  /** Add/remove the Q3 tier. Enabling starts at Q3 (the ladder demotes it on trouble); a ladder already at Q1 stays at Q1. */
+  fun setCache(on: Boolean) {
+    if (on == cacheTier) return
+    val wasQ1 = level >= q1
+    cacheTier = on
+    level = if (wasQ1) q1 else if (on) 0 else max(0, level - 1)
+    clear()
+  }
   private val ring = FloatArray(WINDOW); private val scratch = FloatArray(WINDOW)
   private var count = 0; private var head = 0
   private var changedAt = Long.MIN_VALUE / 2
