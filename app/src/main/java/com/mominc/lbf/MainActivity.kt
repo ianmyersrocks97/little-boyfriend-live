@@ -749,7 +749,7 @@ class MainActivity : Activity(), ConnectChecker {
         }
         panel.addView(btn("Material: ${materialName(filter.materialId)}  (tap for looks + strength)") { chooseMaterial() })
         if (filter.materialStatus.isNotEmpty()) panel.addView(label(filter.materialStatus))
-        panel.addView(btn("Light strip: ${stripMode.name.lowercase()}  (tap for looks + strength)") { cycleStrip(); showTab("Scene") })
+        panel.addView(btn("Light strip: ${stripMode.name.lowercase()}  (tap to change)") { cycleStrip(); showTab("Scene") })
         if (sceneStyle.frameId != null) panel.addView(btn("Material color: reset to original") { val id = sceneStyle.frameId!!; prefs.edit().putInt(MaterialColor.prefKey(id), 0).apply(); vf.setMaterial(id, 0); applyFrame() })
         val sr = row()
         SceneStyle.PICKER.forEach { st ->
