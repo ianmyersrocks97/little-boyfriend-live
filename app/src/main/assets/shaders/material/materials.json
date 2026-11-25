@@ -96,8 +96,7 @@
     }
    ],
    "textures": [
-    "textures/clay_micro.png",
-    "textures/fingerprints.png"
+    "textures/clay_micro.png"
    ]
   },
   {
@@ -114,12 +113,21 @@
      "scale": 0.5
     },
     {
+     "frag": "strong_h.glsl",
+     "scale": 0.5
+    },
+    {
+     "frag": "strong_v.glsl",
+     "scale": 0.5
+    },
+    {
      "frag": "felt.glsl",
      "scale": 1.0
     }
    ],
    "textures": [
-    "textures/felt_fiber.png"
+    "textures/felt_fiber.png",
+    "textures/felt_wool.png"
    ]
   },
   {
