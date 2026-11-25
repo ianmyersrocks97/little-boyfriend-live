@@ -14,6 +14,7 @@ import java.nio.ByteOrder
  */
 class MaterialRenderer(private val assets: AssetManager) {
   class MaterialException(msg: String) : Exception(msg)
+  companion object { const val PASS_UNIT0 = 1; const val TEX_UNIT0 = 5 } // 0 = uSrc; MaterialTest guards overlap + the GLES2 8-unit floor
 
   private class Pass(val prog: Int, val scale: Float) {
     val loc = HashMap<String, Int>()
@@ -68,8 +69,9 @@ class MaterialRenderer(private val assets: AssetManager) {
       glVertexAttribPointer(aPos, 2, GL_FLOAT, false, 0, quad)
       glEnableVertexAttribArray(aPos)
       bind(p, "uSrc", 0, src)
-      for (k in 0 until i.coerceAtMost(4)) bind(p, "uPass$k", 1 + k, passes[k].tex)
-      for (k in texIds.indices.take(4)) bind(p, "uTex$k", 4 + k, texIds[k])
+      for (k in 0 until i.coerceAtMost(4)) bind(p, "uPass$k", PASS_UNIT0 + k, passes[k].tex)
+      // uTex0 used unit 4 before 0.11.1 and clobbered uPass3: clay/felt/watercolor rendered their grain texture, not the camera
+      for (k in texIds.indices.take(4)) bind(p, "uTex$k", TEX_UNIT0 + k, texIds[k])
       glUniform2f(p.u("uTexel"), 1f / w, 1f / h)
       glUniform2f(p.u("uSize"), p.w.toFloat(), p.h.toFloat())
       glUniform1f(p.u("uRef"), minOf(p.w, p.h) / 1080f)

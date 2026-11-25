@@ -19,6 +19,16 @@ class MaterialTest {
     assertEquals(listOf("paper.png", "x.png"), m.textures)
   }
 
+  // 0.11.1 regression: 5-pass looks (clay, felt, watercolor) sampled their grain texture as the camera when uTex0 shared uPass3's unit
+  @Test fun shippedLibraryTextureUnitsNeverOverlapPassUnits() {
+    val lib = MaterialRegistry.parse(java.io.File("src/main/assets/shaders/material/materials.json").readText()).materials
+    assertTrue(lib.any { it.passes.size == 5 })
+    for (m in lib) {
+      assertTrue(m.id, MaterialRenderer.PASS_UNIT0 + m.passes.size - 2 < MaterialRenderer.TEX_UNIT0) // last pass reads uPass0..n-2
+      assertTrue(m.id, MaterialRenderer.TEX_UNIT0 + m.textures.size - 1 <= 7)                       // GLES2 guarantees units 0..7
+    }
+  }
+
   @Test fun duplicateIdFirstWins() = assertEquals("Anime", MaterialRegistry.parse(json).materials.first { it.id == "anime_cel" }.name)
 
   @Test fun selectableHidesCandidatesInReleaseAndRejectedAlways() {
