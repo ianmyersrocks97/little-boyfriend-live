@@ -172,6 +172,11 @@ class MainActivity : Activity(), ConnectChecker {
     revealSec = prefs.getFloat("revealSec", 8f); stabSec = prefs.getFloat("stabSec", 2f); sceneScale = prefs.getFloat("sceneScale", 0.60f)
     holdDeg = prefs.getFloat("holdDeg", 15f); depthAmt = prefs.getFloat("depthAmt", 0.6f); glass.depth = depthAmt
     glass.depthOn = prefs.getBoolean("depthLayers", true); glass.dp = DepthParams.loadFrom { k, d -> prefs.getFloat(k, d) }
+    // Miniature Perspective: kill switch default OFF (= the original Camera2 path, no ARCore work at all).
+    PerspectiveFlags.enabled = prefs.getBoolean("miniaturePerspective", false)
+    PerspectiveFlags.depthFocus = prefs.getBoolean("mpDepthFocus", true)
+    PerspectiveFlags.depthMesh = prefs.getBoolean("mpDepthMesh", false)
+    PerspectiveFlags.virtualLift = prefs.getBoolean("mpVirtualLift", false)
     voiceOn = prefs.getBoolean("voiceOn", false)
     voiceSpeech = prefs.getBoolean("voiceSpeech", false)
     voiceOct = VoiceMath.snap(prefs.getFloat("voiceOct", VoiceMath.OCT_DEFAULT), VoiceMath.OCT_MIN, VoiceMath.OCT_MAX)
@@ -196,7 +201,14 @@ class MainActivity : Activity(), ConnectChecker {
   // ------------------------------------------------------------------ stream / camera
 
   private fun setupStream() {
-    val s = GenericStream(this, this)
+    // Perspective on at start-up: ARCore camera if it checks out (no install prompt here; only the toggle tap may start one).
+    var pre: GenericStream? = null
+    if (PerspectiveFlags.enabled) {
+      val chk = ArCoreGate.check(this, false)
+      if (chk.ok) { pre = GenericStream(this, this, ArCoreSource(this, ::onArFailed), MicrophoneSource()); arOn = true }
+      else arReason = chk.reason
+    }
+    val s = pre ?: GenericStream(this, this)
     s.getGlInterface().forceOrientation(OrientationForced.PORTRAIT)
     stream = s
     if (!prepare()) return
@@ -241,6 +253,67 @@ class MainActivity : Activity(), ConnectChecker {
   }
 
   private val cam get() = stream?.videoSource as? Camera2Source
+
+  // ---- Miniature Perspective: camera ownership swap. One camera owner at a time: changeVideoSource stops/releases the old source first.
+  /** True while the ARCore source is the active video source (a plain flag so the OFF path never even instance-checks ARCore classes). */
+  private var arOn = false
+  private var arSrc: ArCoreSource? = null
+  private var arReason = ""
+
+  private fun onArFailed(reason: String) {
+    runOnUiThread { arReason = "ARCore stopped: $reason"; toCamera2(); toast("Perspective camera stopped, back to normal camera") }
+  }
+
+  private fun toCamera2() {
+    val s = stream ?: return
+    arOn = false; arSrc = null
+    if (s.videoSource is Camera2Source) return
+    runCatching { s.changeVideoSource(Camera2Source(this)) }.onFailure { toast("Camera switch failed: ${it.message}") }
+  }
+
+  private fun toArCore() {
+    val s = stream ?: return
+    val src = ArCoreSource(this, ::onArFailed)
+    arSrc = src; arOn = true
+    runCatching { s.changeVideoSource(src) }.onFailure { arOn = false; arSrc = null; arReason = "camera switch failed: ${it.message}"; toast(arReason) }
+  }
+
+  /** Toggle tap (Diag tab). Refuses while recording/streaming, like the gallery. */
+  private fun setPerspective(on: Boolean) {
+    val s = stream ?: return
+    if (s.isRecording || s.isStreaming) { toast("Stop recording/stream first"); return }
+    if (on) {
+      val chk = ArCoreGate.check(this, true)
+      arReason = if (chk.ok) "" else chk.reason
+      if (!chk.ok) { toast(chk.reason); return }
+      PerspectiveFlags.enabled = true
+      toArCore()
+    } else {
+      PerspectiveFlags.enabled = false
+      toCamera2()
+    }
+    prefs.edit().putBoolean("miniaturePerspective", PerspectiveFlags.enabled).apply()
+  }
+
+  /** Front camera is Camera2-only: leave ARCore, then flip once the Camera2 source is running. */
+  private fun flipCamera() {
+    if (arOn) { toCamera2(); flipWhenReady(12) } else cam?.switchCamera()
+  }
+  private fun flipWhenReady(tries: Int) {
+    val c = cam
+    if (c != null && c.isRunning()) c.switchCamera() else if (tries > 0) main.postDelayed({ flipWhenReady(tries - 1) }, 250)
+  }
+
+  private fun perspectiveLine(): String {
+    if (!PerspectiveFlags.enabled) return "Perspective: off" + if (arReason.isNotEmpty()) " ($arReason)" else ""
+    val q = filter.qualityTier.name
+    val fps = "%.0f".format(filter.stats.ticksPerSec)
+    val a = arSrc?.status
+    val ar = if (arOn && a != null) "AR ${a.state} · tracking ${if (a.tracking) "yes" else "no"} · depth ${if (a.depthLive) "live" else "no"} ${if (a.depthAgeMs >= 0) "${a.depthAgeMs.toInt()} ms" else "-"} ${a.depthSize} · cam ${"%.0f".format(a.fps)} fps"
+      else "Camera2 (no AR)${if (arReason.isNotEmpty()) ": $arReason" else ""}"
+    val focus = filter.focusMeters.let { if (it.isNaN()) "" else " · focus ${"%.1f".format(it)} m" }
+    return "Perspective: on · $ar · tier $q · out $fps fps$focus · ${filter.depthNote}"
+  }
 
   private fun voiceValue() = if (voiceSpeech) voiceSemi else voiceOct
   private fun pushVoice() {
@@ -477,7 +550,7 @@ class MainActivity : Activity(), ConnectChecker {
     actions.addView(abBtn); actions.addView(motionBtn); actions.addView(voiceBtn); actions.addView(presetBtn); actions.addView(liveBtn)
     speedBtn = btn("Saved 1x") { cycleSpeed() }
     actions.addView(speedBtn)
-    actions.addView(btn("⟲ Cam") { cam?.switchCamera() })
+    actions.addView(btn("⟲ Cam") { flipCamera() })
     actions.addView(btn("Guides") { guides.show = !guides.show; guides.invalidate() })
     actions.addView(btn("Clean") { setClean(true) })
     bottom.addView(HorizontalScrollView(this).apply { addView(actions) })
@@ -796,7 +869,10 @@ class MainActivity : Activity(), ConnectChecker {
       }
       "Camera" -> {
         val c = cam
-        if (c == null) { panel.addView(label("Camera not ready")); return }
+        if (c == null) {
+          panel.addView(label(if (arOn) "ARCore camera is active (Perspective): zoom, AE/WB lock, AF toggle, stabilise and lens choice belong to the normal camera and are unavailable. Turn Perspective off in the Diag tab to get them back." else "Camera not ready"))
+          return
+        }
         val zr = runCatching { c.getZoomRange() }.getOrNull()
         if (zr != null && zr.upper > zr.lower) panel.addView(slider("Zoom", zr.lower, zr.upper, runCatching { c.getZoom() }.getOrDefault(1f)) { c.setZoom(it) })
         val r = row()
@@ -838,6 +914,18 @@ class MainActivity : Activity(), ConnectChecker {
       }
       "Diag" -> {
         panel.addView(label(diag()))
+        panel.addView(label("Miniature Perspective (experimental; needs ARCore + a depth-capable back camera). Off = the original camera exactly."))
+        val pr = row()
+        pr.addView(btn(if (PerspectiveFlags.enabled) "✓ Perspective: ON" else "Perspective: off") { setPerspective(!PerspectiveFlags.enabled); showTab("Diag") })
+        pr.addView(btn("Debug: ${PerspectiveFlags.debugView.name}") {
+          val v = DebugView.values(); PerspectiveFlags.debugView = v[(PerspectiveFlags.debugView.ordinal + 1) % v.size]; showTab("Diag")
+        })
+        panel.addView(pr)
+        val pf = row()
+        pf.addView(toggle("Depth focus", PerspectiveFlags.depthFocus) { PerspectiveFlags.depthFocus = it; prefs.edit().putBoolean("mpDepthFocus", it).apply() })
+        pf.addView(toggle("Depth mesh", PerspectiveFlags.depthMesh) { PerspectiveFlags.depthMesh = it; prefs.edit().putBoolean("mpDepthMesh", it).apply() })
+        pf.addView(toggle("Virtual lift", PerspectiveFlags.virtualLift) { PerspectiveFlags.virtualLift = it; prefs.edit().putBoolean("mpVirtualLift", it).apply() })
+        panel.addView(pf)
         panel.addView(btn("Refresh") { showTab("Diag") })
       }
     }
@@ -862,6 +950,7 @@ class MainActivity : Activity(), ConnectChecker {
       appendLine("Camera ids: ${runCatching { c?.camerasAvailable()?.joinToString() }.getOrNull()}")
       appendLine("Zoom range: ${runCatching { c?.getZoomRange() }.getOrNull()}")
       appendLine("Thermal status: $thermal")
+      appendLine(perspectiveLine())
       appendLine("Voice: ${if (voiceOn) VoiceMath.label(voiceSpeech, voiceValue()) else "off"} · latency ${"%.0f".format(voice?.latencyMs ?: 0f)} ms · load ${"%.0f".format((voice?.load ?: 0f) * 100)}%${if (voice?.failed == true) " · FAILED" else ""}")
       appendLine("Net: $net $netDetail")
       appendLine("Mic: ${if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) "granted" else "denied"}")
@@ -898,6 +987,7 @@ class MainActivity : Activity(), ConnectChecker {
 
   private fun onThermal(s: Int) {
     thermal = s
+    filter.thermalStatus = s
     if (s >= PowerManager.THERMAL_STATUS_CRITICAL) {
       stream?.let { if (it.isRecording) toggleRecord() }
       if (stream?.isStreaming == true) stopLive("Stopped: phone too hot")

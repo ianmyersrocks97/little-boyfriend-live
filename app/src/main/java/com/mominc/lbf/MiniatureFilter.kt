@@ -105,6 +105,34 @@ class MiniatureFilter : BaseFilterRender() {
   private var shownId = -1L
   private var tempoUnique = 0
 
+  // ---- Miniature Perspective (docs/PERSPECTIVE_DECISIONS.md). Everything below is inert unless PerspectiveFlags.enabled.
+  /** Hook for the depth-mesh lane: runs on fresh renders, before the material stage, only when enabled && depthMesh. Null = pass-through. */
+  @Volatile var sceneStage: SceneStage? = null
+  /** android.os.PowerManager thermal status; the activity pushes it. >= SEVERE forces Q0. */
+  @Volatile var thermalStatus = 0
+  @Volatile var qualityTier = Quality.Q0
+    private set
+  /** Smoothed focus depth in metres (NaN = none) and why depth is/isn't applied; for the Diag line. */
+  @Volatile var focusMeters = Float.NaN
+    private set
+  @Volatile var depthNote = ""
+    private set
+  private val quality = QualityController()
+  private val focusTracker = FocusTracker()
+  private var lastMeta: FrameMeta? = null
+  private var lastMetaNs = 0L
+  private var liveSinceMs = -1L
+  private var depthActive = false
+  private var stageInit: SceneStage? = null
+  private var dGlReady = false; private var dGlFailed = false
+  private lateinit var compositeD: Prog
+  private lateinit var opaque: Prog
+  private lateinit var dSample: Prog
+  private val opF = IntArray(1); private val opR = IntArray(1); private val opT = IntArray(1)
+  private val dsF = IntArray(1); private val dsR = IntArray(1); private val dsT = IntArray(1)
+  private var dsBuf: ByteBuffer? = null
+  private var opaqueReady = false
+
   init {
     val quad = floatArrayOf(
       -1f, -1f, 0f, 0f, 0f,
@@ -124,6 +152,9 @@ class MiniatureFilter : BaseFilterRender() {
     copy = Prog(GlUtil.createProgram(VERT, COPY_FRAG))
     down = Prog(GlUtil.createProgram(VERT, DOWN_FRAG))
     model = null; ringTex = null; shownId = -1 // GL context/size changed: old textures are gone
+    dGlReady = false; dGlFailed = false; opaqueReady = false; dsBuf = null // perspective programs/FBOs are gone: rebuilt lazily when first needed
+    stageInit = null
+    sceneStage?.let { it.init(width, height); stageInit = it }
     var w = width; var h = height
     for (i in 0 until levels) {
       w = max(1, w / 2); h = max(1, h / 2)
@@ -143,6 +174,8 @@ class MiniatureFilter : BaseFilterRender() {
     // RootEncoder draws filters twice per camera frame while encoding (encoder + preview):
     // the 2nd call must not count as a tick or re-render. Output FBO already holds the image.
     if (cadence.isDuplicate(now)) return
+    val persp = PerspectiveFlags.enabled
+    updateQuality(now, persp)
     val p = params
     val live = tempo && anticipate && !motionBypass
     cadence.uniqueFps = if (motionBypass) 0f else if (tempo) 8f else p[I_CADENCE]
@@ -171,11 +204,33 @@ class MiniatureFilter : BaseFilterRender() {
     needsRender = false; switchPending = false
     if (pose) frameId++ // = selected pose changed (grain-seed hook for the look worker); a material switch keeps the pose + seed
     // Material stage: held pose -> material -> tilt-shift. Original never reaches here (exact bypass: no pass, no copy).
-    if (runMaterial) srcTex = runMaterial(srcTex)
+    // Perspective: depth rides in the held texture's ALPHA. Keep that texture for the depth reads (material output may write alpha 1).
+    var depthTex = srcTex
+    val nowMs = now / 1_000_000
+    var dOn = false; var dbg = DebugView.OFF
+    if (persp) {
+      val st = sceneStage
+      if (st != null && PerspectiveFlags.depthMesh) { // after the held pose, before the material stage
+        if (st !== stageInit) { stageInit?.release(); st.init(width, height); stageInit = st }
+        srcTex = st.process(srcTex, width, height, FrameMetaBox.latest); depthTex = srcTex
+      }
+      if (PerspectiveFlags.depthFocus && depthGl()) {
+        dOn = depthActive
+        val d = PerspectiveFlags.debugView
+        if (d == DebugView.DEPTH || d == DebugView.VALIDITY || d == DebugView.NORMALS) dbg = d
+      }
+      if (dOn) readFocus(depthTex, nowMs, p)
+    }
+    // Materials never see the depth alpha (some feed alpha into later passes): hand them an opaque copy.
+    if (runMaterial) srcTex = runMaterial(if (dOn && opaqueGl()) opaqueCopy(srcTex) else srcTex)
 
     val out = getRenderHandler().fboId[0]
-    if (bypass || Look.isBlurNeutral(p)) {
-      pass(copy, out, width, height) { bindTex(copy, "uTex", 0, srcTex) }
+    if (dbg != DebugView.OFF) {
+      drawDebug(dbg, out, srcTex, depthTex)
+    } else if (bypass || Look.isBlurNeutral(p)) {
+      // flag off: the original copy program, untouched. flag on: alpha forced to 1 (MiniatureFilter output alpha is always 1).
+      if (persp && depthGl()) pass(opaque, out, width, height) { bindTex(opaque, "uTex", 0, srcTex) }
+      else pass(copy, out, width, height) { bindTex(copy, "uTex", 0, srcTex) }
     } else {
       var src = srcTex
       for (i in 0 until levels) {
@@ -190,8 +245,9 @@ class MiniatureFilter : BaseFilterRender() {
         }
         src = otA[i][0]
       }
-      pass(composite, out, width, height) {
-        val c = composite
+      val cp = if (dOn) compositeD else composite
+      pass(cp, out, width, height) {
+        val c = cp
         bindTex(c, "s0", 0, srcTex)
         for (i in 0 until levels) bindTex(c, "s${i + 1}", i + 1, otA[i][0])
         glUniform1f(c.u("uFocusY"), p[Look.idx("focusY")])
@@ -204,6 +260,7 @@ class MiniatureFilter : BaseFilterRender() {
         glUniform1f(c.u("uAngle"), Math.toRadians(p[Look.idx("angle")].toDouble()).toFloat())
         glUniform1f(c.u("uAspect"), width.toFloat() / height)
         glUniform1f(c.u("uSharp"), p[Look.idx("sharpness")])
+        if (dOn) setDepthUniforms(c, depthTex, nowMs)
       }
     }
     glActiveTexture(GL_TEXTURE0)
@@ -240,6 +297,109 @@ class MiniatureFilter : BaseFilterRender() {
     disabled.add(m.id); renderer?.unload(); materialActive = MaterialRegistry.ORIGINAL
     materialStatus = "${m.name} unavailable, using Original"
     android.util.Log.w("LBF", "material ${m.id} disabled: ${e.message}")
+  }
+
+  // ------------------------------------------------------------------ Miniature Perspective
+
+  /** Q0/Q1 controller, once per output tick. Flag off: nothing but a cheap reset. */
+  private fun updateQuality(nowNs: Long, flagOn: Boolean) {
+    if (!flagOn) {
+      if (qualityTier != Quality.Q0 || depthActive) { quality.reset(); qualityTier = Quality.Q0; depthActive = false; liveSinceMs = -1; focusTracker.reset(); focusMeters = Float.NaN; depthNote = "" }
+      return
+    }
+    val meta = FrameMetaBox.latest
+    if (meta !== lastMeta) { lastMeta = meta; lastMetaNs = nowNs }
+    val fresh = meta != null && nowNs - lastMetaNs < META_STALE_NS // no new frame metadata for 0.5 s = camera gone
+    val tracking = fresh && meta!!.tracking
+    val live = tracking && meta!!.depthLive && !DepthStaleness.isStale(meta.depthAgeMs)
+    val nowMs = nowNs / 1_000_000
+    val tier = quality.update(nowMs, true, tracking, live, thermalStatus)
+    qualityTier = tier
+    val on = tier >= Quality.Q1 && PerspectiveFlags.depthFocus && live
+    if (on && !depthActive) liveSinceMs = nowMs
+    if (!on) { liveSinceMs = -1; focusTracker.reset(); focusMeters = Float.NaN }
+    if (on != depthActive) needsRender = true // re-render the held pose once so the held image matches the new tier
+    depthActive = on
+    depthNote = when {
+      meta == null -> "no ARCore frames"
+      !fresh -> "ARCore frames stalled"
+      !meta.tracking -> "not tracking"
+      !meta.depthLive -> "no depth yet"
+      DepthStaleness.isStale(meta.depthAgeMs) -> "depth stale ${meta.depthAgeMs.toInt()} ms"
+      thermalStatus >= QualityController.THERMAL_SEVERE -> "thermal"
+      tier < Quality.Q1 -> "settling"
+      else -> "depth on"
+    }
+  }
+
+  /** Compile the depth programs once (GL thread). A compile failure disables depth for this GL context and never touches the original path. */
+  private fun depthGl(): Boolean {
+    if (dGlReady) return true
+    if (dGlFailed) return false
+    return try {
+      compositeD = Prog(GlUtil.createProgram(VERT, COMPOSITE_DEPTH_FRAG))
+      opaque = Prog(GlUtil.createProgram(VERT, OPAQUE_FRAG))
+      dSample = Prog(GlUtil.createProgram(VERT, DSAMPLE_FRAG))
+      for (pr in listOf(compositeD, opaque, dSample)) {
+        val ok = IntArray(1); glGetProgramiv(pr.id, GL_LINK_STATUS, ok, 0); check(ok[0] != 0) { "depth program link" }
+      }
+      initFBO(DS_W, DS_H, dsF, dsR, dsT)
+      dsBuf = ByteBuffer.allocateDirect(DS_W * DS_H * 4).order(ByteOrder.nativeOrder())
+      dGlReady = true; true
+    } catch (e: Throwable) {
+      dGlFailed = true; depthNote = "depth shader unavailable"
+      android.util.Log.w("LBF", "depth shaders disabled: ${e.message}")
+      false
+    }
+  }
+
+  private fun opaqueGl(): Boolean {
+    if (!depthGl()) return false
+    if (!opaqueReady) { initFBO(width, height, opF, opR, opT); opaqueReady = true }
+    return true
+  }
+
+  private fun opaqueCopy(src: Int): Int {
+    pass(opaque, opF[0], width, height) { bindTex(opaque, "uTex", 0, src) }
+    return opT[0]
+  }
+
+  /** Tiny alpha readback (24x32 points) -> robust median depth inside the focal band -> ~200 ms smoothing. Fresh poses only. */
+  private fun readFocus(depthTex: Int, nowMs: Long, p: FloatArray) {
+    pass(dSample, dsF[0], DS_W, DS_H) { bindTex(dSample, "uTex", 0, depthTex) }
+    val b = dsBuf!!; b.clear()
+    glReadPixels(0, 0, DS_W, DS_H, GL_RGBA, GL_UNSIGNED_BYTE, b)
+    val codes = IntArray(DS_W * DS_H) { b.get(it * 4).toInt() and 255 }
+    val band = FocusBand.mask(DS_W, DS_H, p[Look.idx("focusY")], p[Look.idx("focusWidth")], Math.toRadians(p[Look.idx("angle")].toDouble()).toFloat(), width.toFloat() / height)
+    val inv = focusTracker.update(nowMs, codes, band)
+    focusMeters = if (inv.isNaN()) Float.NaN else 1f / inv
+  }
+
+  private fun setDepthUniforms(c: Prog, depthTex: Int, nowMs: Long) {
+    bindTex(c, "sD", 5, depthTex)
+    val m = FrameMetaBox.latest
+    val fxn = if (m != null) m.fx / m.outW else 1.3f; val fyn = if (m != null) m.fy / m.outH else 1.3f * width / height
+    val cxn = if (m != null) m.cx / m.outW else 0.5f; val cyn = if (m != null) m.cy / m.outH else 0.5f
+    glUniform2f(c.u("uFocalN"), fxn, fyn); glUniform2f(c.u("uCenterN"), cxn, cyn)
+    val tap = TAP_PX * width / 1080f
+    glUniform2f(c.u("uTap"), tap / width, tap / height)
+    val inv = focusTracker.invFocus
+    glUniform1f(c.u("uInvFocus"), if (inv.isNaN()) -1f else inv)
+    glUniform1f(c.u("uK"), DEPTH_K); glUniform1f(c.u("uShade"), DEPTH_SHADE)
+    glUniform1f(c.u("uMix"), DepthFade.mix(nowMs, liveSinceMs))
+    glUniform1i(c.u("uDebug"), 0)
+    glActiveTexture(GL_TEXTURE0)
+  }
+
+  /** DEPTH / VALIDITY / NORMALS replace the picture (alignment check on the phone). */
+  private fun drawDebug(mode: DebugView, out: Int, src: Int, depthTex: Int) {
+    pass(compositeD, out, width, height) {
+      val c = compositeD
+      for (i in 0..4) bindTex(c, "s$i", i, src)
+      setDepthUniforms(c, depthTex, System.nanoTime() / 1_000_000)
+      glUniform1i(c.u("uDebug"), mode.ordinal) // DEPTH=1, VALIDITY=2, NORMALS=3
+      glUniform1f(c.u("uAspect"), width.toFloat() / height)
+    }
   }
 
   private fun publishStats(now: Long, live: Boolean) {
@@ -334,6 +494,13 @@ class MiniatureFilter : BaseFilterRender() {
 
   override fun release() {
     freeRing()
+    stageInit?.release(); stageInit = null
+    if (dGlReady) {
+      glDeleteProgram(compositeD.id); glDeleteProgram(opaque.id); glDeleteProgram(dSample.id)
+      glDeleteFramebuffers(1, dsF, 0); glDeleteRenderbuffers(1, dsR, 0); glDeleteTextures(1, dsT, 0)
+      if (opaqueReady) { glDeleteFramebuffers(1, opF, 0); glDeleteRenderbuffers(1, opR, 0); glDeleteTextures(1, opT, 0) }
+      dGlReady = false; opaqueReady = false
+    }
     renderer?.unload(); renderer = null; appliedId = MaterialRegistry.ORIGINAL
     if (::blur.isInitialized) {
       glDeleteProgram(blur.id); glDeleteProgram(composite.id); glDeleteProgram(copy.id); glDeleteProgram(down.id)
@@ -350,6 +517,15 @@ class MiniatureFilter : BaseFilterRender() {
     private const val STEP = 2f
     /** Tempo ring byte budget: 22 slots at 720x1280 (~81 MB), 15 slots at 1080x1920 (~124 MB). */
     private const val RING_BUDGET = 128L * 1024 * 1024
+    // Perspective internals (restrained on purpose; tune with the DEPTH debug view and A/B on the phone).
+    private const val DS_W = 24; private const val DS_H = 32
+    private const val META_STALE_NS = 500_000_000L
+    /** CoC per 1/m of inverse-depth difference: |1/z - 1/zFocus| ~ 0.85 -> full blur. */
+    private const val DEPTH_K = 1.2f
+    /** Contact/normal shading strength (not shadows). */
+    private const val DEPTH_SHADE = 0.18f
+    /** Depth neighbourhood radius in output px at 1080 wide: foreground dilation, creases, normals. */
+    private const val TAP_PX = 8f
 
     private const val VERT = """
 attribute vec4 aPosition;
@@ -392,6 +568,101 @@ void main() {
 """
     // uv.y = 0 at TOP of the upright output (FBO v.y = 0 is bottom).
     // Pyramid sigmas in output px are roughly 6.4, 12.8, 25.6, 51.2 -> blend by log2.
+    private const val OPAQUE_FRAG = """
+precision mediump float;
+uniform sampler2D uTex;
+varying vec2 v;
+void main() { gl_FragColor = vec4(texture2D(uTex, v).rgb, 1.0); }
+"""
+    // Alpha (depth code) of the held texture on a coarse grid -> R, for the CPU median.
+    private const val DSAMPLE_FRAG = """
+precision mediump float;
+uniform sampler2D uTex;
+varying vec2 v;
+void main() { gl_FragColor = vec4(texture2D(uTex, v).a, 0.0, 0.0, 1.0); }
+"""
+    /**
+     * Depth-aware composite (Q1 only; Q0 uses COMPOSITE_FRAG unchanged). Same band + pyramid as COMPOSITE_FRAG, plus:
+     * - CoC proxy from |1/z - 1/zFocus| blended with the band (band = fallback where depth is invalid, and art direction: 30% stays),
+     * - foreground dilation: CoC uses the NEAREST valid depth in a small cross, so sharp foreground edges stay sharp,
+     * - subtle crease shading from opposite-neighbour pairs (not shadows) + a faint normal term, fading out across big jumps,
+     * - debug views (uDebug 1 depth, 2 validity, 3 normals).
+     * Depth: alpha of sD (held pre-material texture), decoded with DepthCodec.GLSL. Output alpha is always 1.
+     */
+    private const val COMPOSITE_DEPTH_FRAG = """
+precision highp float;
+uniform sampler2D s0; uniform sampler2D s1; uniform sampler2D s2; uniform sampler2D s3; uniform sampler2D s4;
+uniform sampler2D sD;
+uniform float uFocusY, uWidth, uFeather, uTop, uBottom, uRadiusPx, uAngle, uAspect;
+uniform float uSharp;
+uniform float uInvFocus, uK, uMix, uShade;
+uniform vec2 uTap, uFocalN, uCenterN;
+uniform int uDebug;
+varying vec2 v;
+${DepthCodec.GLSL}
+float invAt(vec2 p) { float z = lbfDepth(texture2D(sD, p).a); return z < 0.0 ? -1.0 : 1.0 / z; }
+vec3 posAt(vec2 p, float z) { return vec3((p - uCenterN) / uFocalN * z, -z); }
+float crease(float zc, float i1, float i2) {
+  if (i1 <= 0.0 || i2 <= 0.0) return 0.0;
+  float z1 = 1.0 / i1; float z2 = 1.0 / i2;
+  if (abs(z1 - z2) > 0.3 * zc) return 0.0;
+  float rel = (zc - 0.5 * (z1 + z2)) / zc;
+  return smoothstep(0.02, 0.08, rel) * (1.0 - smoothstep(0.2, 0.4, rel));
+}
+void main() {
+  vec2 tx = vec2(uTap.x, 0.0); vec2 ty = vec2(0.0, uTap.y);
+  float ic = invAt(v);
+  float iR = invAt(v + tx); float iL = invAt(v - tx); float iU = invAt(v + ty); float iD = invAt(v - ty);
+  bool nOk = ic > 0.0 && iR > 0.0 && iL > 0.0 && iU > 0.0 && iD > 0.0;
+  vec3 n = vec3(0.0, 0.0, 1.0);
+  if (nOk) {
+    float zc = 1.0 / ic;
+    float tz = max(0.1, 0.12 * zc);
+    float zr = 1.0 / iR; float zl = 1.0 / iL; float zu = 1.0 / iU; float zd = 1.0 / iD;
+    nOk = abs(zr - zc) < tz && abs(zl - zc) < tz && abs(zu - zc) < tz && abs(zd - zc) < tz;
+    if (nOk) n = normalize(cross(posAt(v + tx, zr) - posAt(v - tx, zl), posAt(v + ty, zu) - posAt(v - ty, zd)));
+  }
+  if (uDebug == 1) {
+    if (ic < 0.0) { gl_FragColor = vec4(0.12, 0.0, 0.12, 1.0); return; }
+    float t = sqrt(clamp((ic - 0.125) / 3.875, 0.0, 1.0));
+    gl_FragColor = vec4(clamp(vec3(1.5 - abs(4.0 * t - 3.0), 1.5 - abs(4.0 * t - 2.0), 1.5 - abs(4.0 * t - 1.0)), 0.0, 1.0), 1.0);
+    return;
+  }
+  if (uDebug == 2) { gl_FragColor = ic > 0.0 ? vec4(0.0, 0.8, 0.25, 1.0) : vec4(0.85, 0.0, 0.1, 1.0); return; }
+  if (uDebug == 3) { gl_FragColor = nOk ? vec4(n * 0.5 + 0.5, 1.0) : vec4(0.3, 0.3, 0.3, 1.0); return; }
+
+  vec2 uv = vec2(v.x, 1.0 - v.y);
+  vec2 p = (uv - vec2(0.5, uFocusY)) * vec2(uAspect, 1.0);
+  float d = dot(p, vec2(-sin(uAngle), cos(uAngle)));
+  float outside = max(abs(d) - uWidth * 0.5, 0.0);
+  float m = smoothstep(0.0, max(uFeather, 0.001), outside);
+  float strength = d < 0.0 ? uTop : uBottom;
+  float sigma = m * strength * uRadiusPx * 0.5;
+  float f = sigma < 6.4 ? sigma / 6.4 : min(4.0, 1.0 + log2(sigma / 6.4));
+
+  float iN = max(max(ic, iR), max(max(iL, iU), iD)); // nearest valid in the cross (foreground dilation)
+  if (iN > 0.0 && uInvFocus > 0.0) f = mix(f, clamp(uK * abs(iN - uInvFocus), 0.0, 1.0) * 4.0, 0.7 * uMix);
+
+  vec3 c0 = texture2D(s0, v).rgb;
+  vec3 c1 = texture2D(s1, v).rgb;
+  c0 = clamp(c0 + uSharp * (c0 - c1), 0.0, 1.0);
+  vec3 c;
+  if (f < 1.0) c = mix(c0, c1, f);
+  else if (f < 2.0) c = mix(c1, texture2D(s2, v).rgb, f - 1.0);
+  else if (f < 3.0) c = mix(texture2D(s2, v).rgb, texture2D(s3, v).rgb, f - 2.0);
+  else c = mix(texture2D(s3, v).rgb, texture2D(s4, v).rgb, f - 3.0);
+
+  if (ic > 0.0) {
+    float zc = 1.0 / ic;
+    float occ = 0.25 * (crease(zc, iR, iL) + crease(zc, iU, iD)
+      + crease(zc, invAt(v + tx + ty), invAt(v - tx - ty)) + crease(zc, invAt(v + tx - ty), invAt(v - tx + ty)));
+    float shade = 1.0 - 2.0 * uShade * uMix * occ;
+    if (nOk) shade += 0.5 * uShade * uMix * (dot(n, normalize(vec3(0.35, 0.6, 0.7))) - 0.8);
+    c *= clamp(shade, 0.75, 1.08);
+  }
+  gl_FragColor = vec4(c, 1.0);
+}
+"""
     private const val COMPOSITE_FRAG = """
 precision highp float;
 uniform sampler2D s0; uniform sampler2D s1; uniform sampler2D s2; uniform sampler2D s3; uniform sampler2D s4;
