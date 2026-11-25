@@ -37,8 +37,8 @@ android {
     applicationId = "com.mominc.littleboyfriend"
     minSdk = 29
     targetSdk = 37
-    versionCode = 13
-    versionName = "0.12.0"
+    versionCode = 14
+    versionName = "0.13.0"
     ndk { abiFilters += listOf("arm64-v8a", "x86_64") } // Pixel + emulator
   }
   externalNativeBuild { cmake { path = file("src/main/cpp/CMakeLists.txt"); version = "3.31.6" } }

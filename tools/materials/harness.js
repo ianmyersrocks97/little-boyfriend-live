@@ -56,10 +56,12 @@ class R {
     gl.activeTexture(gl.TEXTURE15);   // scratch unit: never clobber a unit a pass is about to sample
     gl.bindTexture(gl.TEXTURE_2D, t); gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, lib.imgs[name]);
-    gl.generateMipmap(gl.TEXTURE_2D);      // POT only -> legal in WebGL1; REPEAT + trilinear is the runtime requirement
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+    const atlas = /(^|\/)atlas_/.test(name);   // glyph sheets: no mips, clamped (same rule as MaterialGrid.isAtlas)
+    if (!atlas) gl.generateMipmap(gl.TEXTURE_2D);      // POT only -> legal in WebGL1; REPEAT + trilinear is the runtime requirement
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, atlas ? gl.LINEAR : gl.LINEAR_MIPMAP_LINEAR);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.REPEAT); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.REPEAT);
+    const wrap = atlas ? gl.CLAMP_TO_EDGE : gl.REPEAT;
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, wrap); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, wrap);
     this.texs.set(name, t); return t;
   }
   target(key, w, h) {
@@ -89,9 +91,12 @@ class R {
     if (!m.passes.length) return {tex: this.src, fbo: null, w: outW, h: outH};
     gl.bindBuffer(gl.ARRAY_BUFFER, this.buf); gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
     const outs = [];
+    // cell materials (MaterialGrid): cell px at this pose, grid passes render one texel per cell
+    const sh = Math.min(outW, outH), cpx = m.cell ? m.cell.map(c => Math.max(4, Math.round(c * sh / 1080))) : null;
+    const grid = cpx ? [Math.ceil(outW / cpx[0]), Math.ceil(outH / cpx[1])] : null;
     m.passes.forEach((ps, k) => {
       const pr = this.prog(ps.frag); if (!pr.ok) throw new Error('compile ' + ps.frag + ': ' + pr.log);
-      const w = Math.max(1, Math.round(outW * ps.scale)), h = Math.max(1, Math.round(outH * ps.scale));
+      const w = grid && ps.grid ? grid[0] : Math.max(1, Math.round(outW * ps.scale)), h = grid && ps.grid ? grid[1] : Math.max(1, Math.round(outH * ps.scale));
       const tg = this.target(mat + '#' + k, w, h);
       gl.bindFramebuffer(gl.FRAMEBUFFER, tg.f); gl.viewport(0, 0, w, h); gl.useProgram(pr.p);
       const u = n => { if (!(n in pr.loc)) pr.loc[n] = gl.getUniformLocation(pr.p, n); return pr.loc[n]; };
@@ -104,10 +109,12 @@ class R {
       if ((l = u('uSize'))) gl.uniform2f(l, w, h);
       if ((l = u('uRef'))) gl.uniform1f(l, Math.min(outW, outH) / 1080);
       if ((l = u('uSeed'))) gl.uniform1f(l, seed);
+      if (cpx) { if ((l = u('uCell'))) gl.uniform2f(l, cpx[0], cpx[1]); if ((l = u('uGrid'))) gl.uniform2f(l, grid[0], grid[1]); }
       if ((l = u('uAmt'))) gl.uniform1f(l, H.amt === undefined ? 1 : H.amt);
       gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
       outs.push(tg);
     });
+    this.outs = outs;
     const last = outs[outs.length - 1];
     return {tex: last.t, fbo: last.f, w: last.w, h: last.h};
   }
@@ -255,4 +262,12 @@ H.tuneRows = async (urls, ids, w, h, tileW) => {
     out[id] = c.toDataURL('image/png');
   }
   return out;
+};
+
+// Digital Mosaic pixel proof (ascii_proof.mjs): WebGL1 run of ascii_mosaic on one fixture; returns the pass-B glyph ids (alpha) + foreground, and the final image.
+H.asciiRun = async (url, w, h) => {
+  const r = getR(1); r.setSource(cover(await loadImg(url), w, h));
+  const res = r.run('ascii_mosaic', w, h), g = r.outs[1], px = r.read({fbo: g.f, w: g.w, h: g.h}, g.w, g.h).data;
+  const ids = [], fg = []; for (let i = 0; i < px.length; i += 4) { ids.push(px[i + 3]); fg.push(px[i], px[i + 1], px[i + 2]); }
+  return {gw: g.w, gh: g.h, ids, fg, final: toCanvas(r.read(res, w, h)).toDataURL('image/png')};
 };

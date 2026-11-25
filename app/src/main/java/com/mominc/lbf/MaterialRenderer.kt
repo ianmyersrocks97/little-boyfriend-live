@@ -16,7 +16,7 @@ class MaterialRenderer(private val assets: AssetManager) {
   class MaterialException(msg: String) : Exception(msg)
   companion object { const val PASS_UNIT0 = 1; const val TEX_UNIT0 = 5 } // 0 = uSrc; MaterialTest guards overlap + the GLES2 8-unit floor
 
-  private class Pass(val prog: Int, val scale: Float) {
+  private class Pass(val prog: Int, val scale: Float, val grid: Boolean = false) {
     val loc = HashMap<String, Int>()
     fun u(n: String) = loc.getOrPut(n) { glGetUniformLocation(prog, n) }
     var fbo = 0; var tex = 0; var w = 0; var h = 0
@@ -40,7 +40,7 @@ class MaterialRenderer(private val assets: AssetManager) {
       val highp = r[0] != 0 || r[1] != 0
       val common = runCatching { text("$dir/common.glsl") }.getOrDefault("")
       val ps = ArrayList<Pass>()
-      for (p in m.passes) ps.add(Pass(program(MaterialShaderSource.fragment(common, text("$dir/${p.frag}"), highp), p.frag), p.scale))
+      for (p in m.passes) ps.add(Pass(program(MaterialShaderSource.fragment(common, text("$dir/${p.frag}"), highp), p.frag), p.scale, p.grid))
       passes = ps
       mix = Pass(program(MaterialShaderSource.fragment("", MaterialAmt.MIX_FRAG, highp), "mix"), ps.last().scale)
       texIds = IntArray(m.textures.size) { texture("$dir/${m.textures[it]}") }
@@ -63,8 +63,12 @@ class MaterialRenderer(private val assets: AssetManager) {
     val m = material ?: throw MaterialException("no material loaded")
     srcW = w; srcH = h
     glDisable(GL_BLEND) // pass outputs are plain RGBA8 (alpha may carry a feature layer): never blend / premultiply
+    val cell = m.cell?.let { MaterialGrid.cellPx(it.first, minOf(w, h)) to MaterialGrid.cellPx(it.second, minOf(w, h)) }
+    val gridW = cell?.let { MaterialGrid.count(w, it.first) } ?: 0
+    val gridH = cell?.let { MaterialGrid.count(h, it.second) } ?: 0
     for ((i, p) in passes.withIndex()) {
-      ensureTarget(p, maxOf(1, (w * p.scale).toInt()), maxOf(1, (h * p.scale).toInt()))
+      if (cell != null && p.grid) ensureTarget(p, gridW, gridH)
+      else ensureTarget(p, maxOf(1, (w * p.scale).toInt()), maxOf(1, (h * p.scale).toInt()))
       glBindFramebuffer(GL_FRAMEBUFFER, p.fbo)
       glViewport(0, 0, p.w, p.h)
       glUseProgram(p.prog)
@@ -79,6 +83,7 @@ class MaterialRenderer(private val assets: AssetManager) {
       glUniform2f(p.u("uSize"), p.w.toFloat(), p.h.toFloat())
       glUniform1f(p.u("uRef"), minOf(p.w, p.h) / 1080f)
       glUniform1f(p.u("uSeed"), seed)
+      if (cell != null) { glUniform2f(p.u("uCell"), cell.first.toFloat(), cell.second.toFloat()); glUniform2f(p.u("uGrid"), gridW.toFloat(), gridH.toFloat()) }
       glUniform1f(p.u("uAmt"), amt) // no-op (loc -1) unless the shader handles strength itself
       glDrawArrays(GL_TRIANGLE_STRIP, 0, 4)
       glDisableVertexAttribArray(aPos)
@@ -161,9 +166,12 @@ class MaterialRenderer(private val assets: AssetManager) {
     val t = IntArray(1); glGenTextures(1, t, 0)
     glBindTexture(GL_TEXTURE_2D, t[0])
     GLUtils.texImage2D(GL_TEXTURE_2D, 0, bmp, 0); bmp.recycle()
-    glGenerateMipmap(GL_TEXTURE_2D)
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR); glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR)
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_REPEAT); glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_REPEAT)
+    // atlas_* (glyph sheets): no mips (LOD spikes at cell seams draw a grid) and clamped, so a sample never wraps into the opposite glyph
+    val atlas = MaterialGrid.isAtlas(path)
+    if (!atlas) glGenerateMipmap(GL_TEXTURE_2D)
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, if (atlas) GL_LINEAR else GL_LINEAR_MIPMAP_LINEAR); glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR)
+    val wrap = if (atlas) GL_CLAMP_TO_EDGE else GL_REPEAT
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, wrap); glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, wrap)
     return t[0]
   }
 }

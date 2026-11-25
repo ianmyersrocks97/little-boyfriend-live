@@ -3,13 +3,15 @@ package com.mominc.lbf
 import org.json.JSONObject
 
 /** One shader pass of a material (docs/MATERIALS_CONTRACT.md section 3). [scale] = output size relative to the held pose. */
-data class MaterialPass(val frag: String, val scale: Float)
+data class MaterialPass(val frag: String, val scale: Float, /** Renders at the material's character-cell grid (see [MaterialGrid]) instead of [scale]. */ val grid: Boolean = false)
 
 data class Material(
   val id: String, val name: String, val status: String,
   val passes: List<MaterialPass>, val textures: List<String>,
   /** Asset folder the material's shaders / textures live in. */
   val dir: String = MaterialRegistry.DIR,
+  /** Optional character cell (w, h) in px at a 1080 short edge; gives every pass uCell / uGrid and lets `grid` passes run at cell resolution. */
+  val cell: Pair<Int, Int>? = null,
 ) {
   val isOriginal get() = id == MaterialRegistry.ORIGINAL
 }
@@ -53,7 +55,7 @@ class MaterialRegistry(val materials: List<Material>) {
         for (j in 0 until (pa?.length() ?: 0)) {
           val p = pa!!.optJSONObject(j) ?: continue
           val frag = p.optString("frag", "")
-          if (frag.isNotEmpty()) passes.add(MaterialPass(frag, p.optDouble("scale", 1.0).toFloat().coerceIn(0.125f, 1f)))
+          if (frag.isNotEmpty()) passes.add(MaterialPass(frag, p.optDouble("scale", 1.0).toFloat().coerceIn(0.125f, 1f), p.optBoolean("grid", false)))
         }
         val tex = ArrayList<String>()
         val ta = m.optJSONArray("textures")
@@ -62,7 +64,9 @@ class MaterialRegistry(val materials: List<Material>) {
           val f = if (e is JSONObject) e.optString("file", e.optString("src", "")) else e?.toString().orEmpty()
           if (f.isNotEmpty()) tex.add(f)
         }
-        out.add(Material(id, m.optString("name", id), m.optString("status", "candidate"), passes, tex, dir))
+        val ce = m.optJSONArray("cell")
+        val cell = if (ce != null && ce.length() == 2 && ce.optInt(0) > 0 && ce.optInt(1) > 0) ce.getInt(0) to ce.getInt(1) else null
+        out.add(Material(id, m.optString("name", id), m.optString("status", "candidate"), passes, tex, dir, cell))
       }
       MaterialRegistry(out)
     }.getOrDefault(EMPTY)
@@ -79,6 +83,16 @@ object MaterialAmt {
   fun needsGenericPass(amt: Float, lastPassDeclaresAmt: Boolean) = !lastPassDeclaresAmt && amt != DEFAULT
   const val MIX_FRAG = "uniform sampler2D uSrc; uniform sampler2D uMat; uniform float uAmt; varying vec2 vUv;\n" +
     "void main(){ vec4 m = texture2D(uMat, vUv); gl_FragColor = vec4(clamp(mix(texture2D(uSrc, vUv).rgb, m.rgb, uAmt), 0.0, 1.0), m.a); }\n"
+}
+
+/** Character-cell grid maths for cell materials (Digital Mosaic). Pure so it is unit-tested; MaterialRenderer and the web harness use the same rules. */
+object MaterialGrid {
+  /** Cell px in the held pose: the registry's 1080-short-edge cell scaled to this pose, never below 4 px. */
+  fun cellPx(cell: Int, shortEdge: Int) = maxOf(4, Math.round(cell * shortEdge / 1080f))
+  /** Cells needed to cover [px] (partial last cell is cropped). */
+  fun count(px: Int, cellPx: Int) = (px + cellPx - 1) / cellPx
+  // ponytail: name-based flag; atlas_* textures (glyph sheets) must not use mips or REPEAT. A registry field if a second kind of texture needs special loading.
+  fun isAtlas(path: String) = path.substringAfterLast('/').startsWith("atlas_")
 }
 
 object MaterialShaderSource {

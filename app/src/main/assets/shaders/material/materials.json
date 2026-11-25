@@ -383,6 +383,34 @@
    "textures": [
     "textures/paper_tooth.png"
    ]
+  },
+  {
+   "id": "ascii_mosaic",
+   "name": "Digital Mosaic",
+   "status": "ship",
+   "cell": [
+    8,
+    12
+   ],
+   "passes": [
+    {
+     "frag": "ascii_cell.glsl",
+     "scale": 1.0,
+     "grid": true
+    },
+    {
+     "frag": "ascii_glyph.glsl",
+     "scale": 1.0,
+     "grid": true
+    },
+    {
+     "frag": "ascii_mosaic.glsl",
+     "scale": 1.0
+    }
+   ],
+   "textures": [
+    "textures/atlas_ascii.png"
+   ]
   }
  ]
 }
