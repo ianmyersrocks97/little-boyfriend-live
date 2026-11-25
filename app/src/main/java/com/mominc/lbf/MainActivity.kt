@@ -205,7 +205,7 @@ class MainActivity : Activity(), ConnectChecker {
     var pre: GenericStream? = null
     if (PerspectiveFlags.enabled) {
       val chk = ArCoreGate.check(this, false)
-      if (chk.ok) { pre = GenericStream(this, this, ArCoreSource(this, ::onArFailed), MicrophoneSource()); arOn = true }
+      if (chk.ok) { val src = ArCoreGate.create(this, ::onArFailed); arSrc = src; pre = GenericStream(this, this, src, MicrophoneSource()); arOn = true }
       else arReason = chk.reason
     }
     val s = pre ?: GenericStream(this, this)
@@ -257,7 +257,7 @@ class MainActivity : Activity(), ConnectChecker {
   // ---- Miniature Perspective: camera ownership swap. One camera owner at a time: changeVideoSource stops/releases the old source first.
   /** True while the ARCore source is the active video source (a plain flag so the OFF path never even instance-checks ARCore classes). */
   private var arOn = false
-  private var arSrc: ArCoreSource? = null
+  private var arSrc: com.pedro.encoder.input.sources.video.VideoSource? = null
   private var arReason = ""
 
   private fun onArFailed(reason: String) {
@@ -273,7 +273,7 @@ class MainActivity : Activity(), ConnectChecker {
 
   private fun toArCore() {
     val s = stream ?: return
-    val src = ArCoreSource(this, ::onArFailed)
+    val src = ArCoreGate.create(this, ::onArFailed)
     arSrc = src; arOn = true
     runCatching { s.changeVideoSource(src) }.onFailure { arOn = false; arSrc = null; arReason = "camera switch failed: ${it.message}"; toast(arReason) }
   }
@@ -308,7 +308,7 @@ class MainActivity : Activity(), ConnectChecker {
     if (!PerspectiveFlags.enabled) return "Perspective: off" + if (arReason.isNotEmpty()) " ($arReason)" else ""
     val q = filter.qualityTier.name
     val fps = "%.0f".format(filter.stats.ticksPerSec)
-    val a = arSrc?.status
+    val a = arSrc?.let { ArCoreGate.status(it) }
     val ar = if (arOn && a != null) "AR ${a.state} · tracking ${if (a.tracking) "yes" else "no"} · depth ${if (a.depthLive) "live" else "no"} ${if (a.depthAgeMs >= 0) "${a.depthAgeMs.toInt()} ms" else "-"} ${a.depthSize} · cam ${"%.0f".format(a.fps)} fps"
       else "Camera2 (no AR)${if (arReason.isNotEmpty()) ": $arReason" else ""}"
     val focus = filter.focusMeters.let { if (it.isNaN()) "" else " · focus ${"%.1f".format(it)} m" }

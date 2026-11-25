@@ -607,7 +607,8 @@ float crease(float zc, float i1, float i2) {
   float z1 = 1.0 / i1; float z2 = 1.0 / i2;
   if (abs(z1 - z2) > 0.3 * zc) return 0.0;
   float rel = (zc - 0.5 * (z1 + z2)) / zc;
-  return smoothstep(0.02, 0.08, rel) * (1.0 - smoothstep(0.2, 0.4, rel));
+  float q = 0.0153 * zc; // one 8-bit inverse-depth step relative to depth: never read quantisation terraces as creases
+  return smoothstep(1.5 * q + 0.01, 1.5 * q + 0.07, rel) * (1.0 - smoothstep(0.35, 0.55, rel));
 }
 void main() {
   vec2 tx = vec2(uTap.x, 0.0); vec2 ty = vec2(0.0, uTap.y);
@@ -656,8 +657,8 @@ void main() {
     float zc = 1.0 / ic;
     float occ = 0.25 * (crease(zc, iR, iL) + crease(zc, iU, iD)
       + crease(zc, invAt(v + tx + ty), invAt(v - tx - ty)) + crease(zc, invAt(v + tx - ty), invAt(v - tx + ty)));
-    float shade = 1.0 - 2.0 * uShade * uMix * occ;
-    if (nOk) shade += 0.5 * uShade * uMix * (dot(n, normalize(vec3(0.35, 0.6, 0.7))) - 0.8);
+    float shade = 1.0 - 1.2 * uShade * uMix * occ;
+    if (nOk) shade += 0.25 * uShade * uMix * (dot(n, normalize(vec3(0.35, 0.6, 0.7))) - 0.8);
     c *= clamp(shade, 0.75, 1.08);
   }
   gl_FragColor = vec4(c, 1.0);

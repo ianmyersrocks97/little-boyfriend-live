@@ -49,9 +49,7 @@ class ArCoreSource(
   private val onFailed: (String) -> Unit,
 ) : VideoSource() {
 
-  data class Status(val state: String, val tracking: Boolean, val depthLive: Boolean, val depthAgeMs: Float, val fps: Float, val depthSize: String)
-
-  @Volatile var status = Status("idle", false, false, 0f, 0f, "")
+  @Volatile var status = ArStatus("idle", false, false, 0f, 0f, "")
     private set
   @Volatile private var running = false
   private var thread: Thread? = null
@@ -64,7 +62,7 @@ class ArCoreSource(
     val w = min(width, height); val h = max(width, height) // portrait picture
     surfaceTexture.setDefaultBufferSize(w, h)
     running = true
-    status = Status("starting", false, false, 0f, 0f, "")
+    status = ArStatus("starting", false, false, 0f, 0f, "")
     thread = Thread({ loop(surfaceTexture, w, h) }, "lbf-arcore").also { it.start() }
   }
 
@@ -111,7 +109,7 @@ class ArCoreSource(
       s.setDisplayGeometry(Surface.ROTATION_0, w, h)
       FrameMetaBox.reset()
       s.resume()
-      status = Status("running ${cfgs}", false, false, 0f, 0f, "")
+      status = ArStatus("running ${cfgs}", false, false, 0f, 0f, "")
 
       val ndc = floatBuf(floatArrayOf(-1f, -1f, 1f, -1f, -1f, 1f, 1f, 1f))
       val uv = floatBuf(FloatArray(8))
@@ -195,7 +193,7 @@ class ArCoreSource(
         frames++
         val now = System.nanoTime()
         if (now - sinceNs >= 1_000_000_000L) { fps = frames * 1e9f / (now - sinceNs); frames = 0; sinceNs = now }
-        status = Status(if (tracking) "tracking" else "searching", tracking, wroteDepth && depthOn, if (ageMs.isNaN()) -1f else ageMs, fps, if (dW > 0) "${dW}x$dH" else "")
+        status = ArStatus(if (tracking) "tracking" else "searching", tracking, wroteDepth && depthOn, if (ageMs.isNaN()) -1f else ageMs, fps, if (dW > 0) "${dW}x$dH" else "")
       }
     } catch (t: Throwable) {
       fail = "${t.javaClass.simpleName}${t.message?.let { ": $it" } ?: ""}"
@@ -207,7 +205,7 @@ class ArCoreSource(
       runCatching { GLES20.glDeleteTextures(1, intArrayOf(camTex), 0); GLES20.glDeleteTextures(1, depthTex, 0) }
       runCatching { egl?.release() }
       running = false
-      status = Status(if (fail != null) "failed" else "stopped", false, false, 0f, 0f, "")
+      status = ArStatus(if (fail != null) "failed" else "stopped", false, false, 0f, 0f, "")
     }
     if (fail != null) onFailed(fail)
   }
@@ -308,7 +306,8 @@ void main() { gl_Position = vec4(aPos, 0.0, 1.0); vT = aUv; }
     /**
      * Camera RGB + depth in alpha. Depth texture = uint16 mm as LUMINANCE_ALPHA (r = low byte, a = high byte), NEAREST.
      * 3x3 depth-similarity-weighted bilinear upsample (edge-aware: taps far from the reference depth get ~0 weight, so
-     * no smoothing across big jumps). Reference = the valid tap with the highest spatial weight.
+     * no smoothing across big jumps). Reference = the valid tap with the highest spatial weight. A pixel is valid only when
+     * >= 50% of its bilinear footprint has depth (nearest-texel semantics: holes are never filled).
      */
     const val BLIT_FRAG = """
 #extension GL_OES_EGL_image_external : require
@@ -326,15 +325,15 @@ float mmAt(vec2 q) {
 float depthMeters(vec2 uv) {
   vec2 p = uv * uDSize - 0.5;
   vec2 c = floor(p + 0.5);
-  float zr = 0.0; float best = 0.0;
+  float zr = 0.0; float best = 0.0; float vm = 0.0;
   for (int j = -1; j <= 1; j++) for (int i = -1; i <= 1; i++) {
     vec2 q = c + vec2(float(i), float(j));
     vec2 d = abs(q - p);
     float w = max(0.0, 1.0 - d.x) * max(0.0, 1.0 - d.y);
     float z = mmAt(q);
-    if (z > 0.0 && w > best) { best = w; zr = z; }
+    if (z > 0.0) { vm += w; if (w > best) { best = w; zr = z; } }
   }
-  if (zr <= 0.0) return 0.0;
+  if (vm < 0.5) return 0.0; // less than half of the bilinear footprint has depth: stays invalid (no hole filling)
   float tol = 0.05 * zr + 0.03;
   float sw = 0.0; float sz = 0.0;
   for (int j = -1; j <= 1; j++) for (int i = -1; i <= 1; i++) {
@@ -357,9 +356,18 @@ void main() {
   }
 }
 
-/** Runtime availability + depth-support probe. Called only from the user's toggle tap (or at start-up when the pref is already on). */
+/** Snapshot for the Diag line. Plain data so the activity can read it without touching ARCore classes. */
+data class ArStatus(val state: String, val tracking: Boolean, val depthLive: Boolean, val depthAgeMs: Float, val fps: Float, val depthSize: String)
+
+/**
+ * The activity's only door to ARCore: availability + depth-support probe (toggle tap, or start-up when the pref is already on),
+ * and the factory for the source. Nothing in the OFF path calls into this object, so no ARCore class is touched.
+ */
 object ArCoreGate {
   data class Check(val ok: Boolean, val reason: String)
+
+  fun create(ctx: Context, onFailed: (String) -> Unit): VideoSource = ArCoreSource(ctx, onFailed)
+  fun status(src: VideoSource): ArStatus? = (src as? ArCoreSource)?.status
 
   fun check(activity: Activity, userTap: Boolean): Check {
     try {
