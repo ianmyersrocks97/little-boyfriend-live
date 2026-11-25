@@ -21,7 +21,7 @@ gaussian sensor noise per frame, sigma 3 and 8 levels (a daylight and a dim-room
 |---|---|---|---|---|---|---|---|---|
 | original | Original | ship | 0 (exact bypass) | n/a | 0 | n/a | n/a | n/a |
 | anime_cel | Anime | **ship** | 3 (.5 .5 1) | 69-84 | 0 B | 0.24 (0.79x) | 0.69 (0.25x) | 1.27 (0.19x) |
-| graphite | Pencil | **ship** (tuned, see 1b) | 4 (.5 .5 .5 1) | 132 | 0 B | 0.31 (1.01x) | 0.11x | 0.07x |
+| graphite | Pencil | **ship** (tuned r2, see 1b) | 4 (.5 .5 .5 1) | 143 | 0 B | 0.32 (1.07x) | 0.29x | 0.24x |
 | soft_pixel | Soft Pixel | **ship** (tuned, 96 cols) | 1 (1) | 41 | 0 B | 0.23 (0.76x) | 0.63 (0.23x) | 1.58 (0.24x) |
 | paper_cutout | Paper Cutout | **ship** (tuned) | 3 (.5 .5 1) | 66 | 0 B | 0.23 (0.76x) | 0.67 (0.24x) | 1.26 (0.19x) |
 | clay | Claymation | candidate | 5 (.5 .5 .5 .5 1) | 148-183 | 0 B | 0.19 (0.62x) | 0.37 (0.13x) | 0.74 (0.11x) |
@@ -67,7 +67,9 @@ so everything was judged on **phone-size tiles**: each material rendered at 720x
 | soft_pixel | 180 columns became ~2 px cells | 96 columns (171 rows for 9:16, ~3.3 css px on a phone; 120 untested because 96 already reads and 120 would be ~2.6), 1 ref-px soft edge, faint cell seam + 5% in-cell bevel, contrast/saturation nudge, 9 levels per channel palette | 0.76x -> 0.85x (noise3 0.23x -> 0.27x) | 53-70 -> 41 |
 | paper_cutout | patches and shadows too subtle | 4 broad bands (was 5), offset shade 3/6 ref px at 0.42 strength (was 1.5/3 at .30), light rim on the lit edge, paper tooth at half tile size and 0.55 amplitude (was .20); kept the 2-pass base (4-pass flatten lost mouth/eyes) | 0.76x -> 0.83x (noise3 0.24x -> 0.29x) | 58-72 -> 66 |
 
-Notes: Pencil faces keep contours but eyes get light; contour strength vs the 1.0x flicker budget is a direct trade-off (a stronger gate gave clean 0.93x but lost facial lines). Soft Pixel
+**Pencil round 2** (faces had lost eyes/mouth): added a fine feature layer. `graphite_blur2` now also writes the small dark-ridge strength (ring mean at 3.6 ref px minus centre luma on the bilateral base, x8) into the ALPHA channel of its RGBA8 output (the runtime must not premultiply or blend pass outputs); `graphite` gates it on absolute contrast 0.022..0.056, so eyes/brows/nostrils/lips always draw while wall/compression noise (< ~0.02) does not, and darkens the darkest small features (pupils, nostrils, mouth interior) to solid graphite. Large dark areas have a dark ring, so hair/shadow are unaffected. The ridge is computed at half scale to keep cost flat. Result: 1.07x flicker on the compressed clip (target 1.05; pass 1 was 1.01x without the face layer), 143 ms vs 132 SwiftShader. Verdicts on the 5 tiles: p1 eyes, brows, nose, mouth, jaw and hair outline all drawn; p3 mouth, hair line and jaw drawn, eyes light but present; p4 face outline, mouth and fringe drawn, eyes faint; walls unchanged. Sheet now has a 4th row 'round 2'.
+
+Notes (round 1): Pencil faces keep contours but eyes get light; contour strength vs the 1.0x flicker budget is a direct trade-off (a stronger gate gave clean 0.93x but lost facial lines). Soft Pixel
 flicker rose a little because cell colours now sit near quantisation steps; still below the source. Pencil's extra bilateral passes raise cost about 30% on SwiftShader: set pass scales to 0.33 if a phone misses budget.
 Not rechecked on a device: the aperture's own lens blur/vignette (not in the harness) will soften hatch and cell edges further.
 

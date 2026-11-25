@@ -21,7 +21,7 @@ const base = `http://127.0.0.1:${srv.address().port}`;
 const srcs = ['frames/aperture07.png', 'frames/emulator_still.png', 'photos/p1_smiling_pink_shirt.jpg', 'photos/p3_woman_phone.jpg', 'photos/p4_woman_window.jpg'].map(f => base + '/res/' + f);
 const browser = await chromium.launch({args: ['--enable-unsafe-swiftshader', '--use-angle=swiftshader', '--use-gl=angle', '--ignore-gpu-blocklist']});
 const tmp = join(RES, 'tune_tmp'); try { execFileSync('mkdir', ['-p', tmp]); } catch {}
-for (const [tag, lib] of [['before', '/res/before/app/src/main/assets/shaders/material/'], ['after', '/app/src/main/assets/shaders/material/']]) {
+for (const [tag, lib] of [['before', '/res/before/app/src/main/assets/shaders/material/'], ['r1', '/res/before_r1/app/src/main/assets/shaders/material/'], ['after', '/app/src/main/assets/shaders/material/']]) {
   const page = await (await browser.newContext()).newPage();
   page.on('pageerror', e => console.log('[pageerror]', String(e).slice(0, 300)));
   await page.goto(base + '/tools/materials/harness.html?lib=' + encodeURIComponent(lib));
