@@ -179,6 +179,8 @@ class MainActivity : Activity(), ConnectChecker {
     PerspectiveFlags.depthFocus = prefs.getBoolean("mpDepthFocus", true)
     PerspectiveFlags.depthMesh = prefs.getBoolean("mpDepthMesh", false)
     PerspectiveFlags.virtualLift = prefs.getBoolean("mpVirtualLift", false)
+    PerspectiveFlags.surfaceMaterials = prefs.getBoolean("mpSurfaceMaterials", false)
+    PerspectiveFlags.surfaceCache = prefs.getBoolean("mpSurfaceCache", false)
     voiceOn = prefs.getBoolean("voiceOn", false)
     voiceSpeech = prefs.getBoolean("voiceSpeech", false)
     voiceOct = VoiceMath.snap(prefs.getFloat("voiceOct", VoiceMath.OCT_DEFAULT), VoiceMath.OCT_MIN, VoiceMath.OCT_MAX)
@@ -929,6 +931,10 @@ class MainActivity : Activity(), ConnectChecker {
         pf.addView(toggle("Depth mesh", PerspectiveFlags.depthMesh) { PerspectiveFlags.depthMesh = it; prefs.edit().putBoolean("mpDepthMesh", it).apply() })
         pf.addView(toggle("Virtual lift", PerspectiveFlags.virtualLift) { PerspectiveFlags.virtualLift = it; prefs.edit().putBoolean("mpVirtualLift", it).apply() })
         panel.addView(pf)
+        val pg = row() // second row: three toggles per row fit a phone width
+        pg.addView(toggle("Textures 3D", PerspectiveFlags.surfaceMaterials) { PerspectiveFlags.surfaceMaterials = it; prefs.edit().putBoolean("mpSurfaceMaterials", it).apply() })
+        pg.addView(toggle("Surface cache", PerspectiveFlags.surfaceCache) { PerspectiveFlags.surfaceCache = it; prefs.edit().putBoolean("mpSurfaceCache", it).apply() })
+        panel.addView(pg)
         panel.addView(btn("Refresh") { showTab("Diag") })
       }
     }

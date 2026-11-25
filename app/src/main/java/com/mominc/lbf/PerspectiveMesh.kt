@@ -80,6 +80,9 @@ class PivotEstimator(private val minSamples: Int = 24, private val minFraction: 
   var depth = Float.NaN
     private set
   val valid get() = !depth.isNaN()
+  /** Share of valid depth samples in the central half of the last readback (Phase 5 keyframe "coverage improved" cue). */
+  var fraction = 0f
+    private set
 
   fun reset() { depth = Float.NaN }
 
@@ -92,6 +95,7 @@ class PivotEstimator(private val minSamples: Int = 24, private val minFraction: 
       val c = rgba[(y * w + x) * 4 + 3].toInt() and 255
       if (c in 1..254) { hist[c]++; n++ }
     }
+    fraction = if (total == 0) 0f else n.toFloat() / total
     if (n < minSamples || n < minFraction * total) { depth = Float.NaN; return false }
     val half = (n + 1) / 2
     var acc = 0; var med = 1

@@ -86,6 +86,11 @@ data class FrameMeta(
   val depthLive: Boolean,
   /** Age of the depth observation behind this frame's alpha, ms (ARCore depth timestamp vs frame timestamp). */
   val depthAgeMs: Float,
+  /**
+   * ARCore depth Image timestamp (ns) behind this frame's alpha; 0 = none/unknown. Phase 5 only: the surface cache inserts
+   * keyframes / counts agreement only when this CHANGES (repeated or reprojected depth is not fresh evidence).
+   */
+  val depthTimestampNs: Long = 0L,
 )
 
 /** Latest-frame mailbox: producer overwrites, consumer reads the newest; never a backlog. */

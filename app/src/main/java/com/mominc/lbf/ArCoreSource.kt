@@ -119,6 +119,7 @@ class ArCoreSource(
       var dW = 0; var dH = 0
       var wroteDepth = false
       var depthTs = 0L
+      var depthImgTs = 0L // the depth Image's own timestamp (0 = build did not report one); kept across NotYetAvailable so repeats dedupe
       var sinceNs = System.nanoTime(); var frames = 0; var fps = 0f
       val mtx = FloatArray(16)
 
@@ -151,6 +152,7 @@ class ArCoreSource(
             GLES20.glTexSubImage2D(GLES20.GL_TEXTURE_2D, 0, 0, 0, iw, ih, GLES20.GL_LUMINANCE_ALPHA, GLES20.GL_UNSIGNED_BYTE, b)
             // ARCore's depth image carries the camera frame's timestamp; if a build reports 0 it is the current frame's own depth.
             depthTs = if (img.timestamp > 0) img.timestamp else ts
+            depthImgTs = img.timestamp
             wroteDepth = true
           }
         } catch (_: NotYetAvailableException) {
@@ -188,6 +190,7 @@ class ArCoreSource(
           fx = k[0], fy = k[1], cx = k[2], cy = k[3],
           cameraToWorld = mtx.copyOf(), upWorld = floatArrayOf(0f, 1f, 0f),
           tracking = tracking, depthLive = wroteDepth, depthAgeMs = if (ageMs.isNaN()) 9999f else ageMs,
+          depthTimestampNs = if (wroteDepth) depthImgTs else 0L,
         )
 
         frames++

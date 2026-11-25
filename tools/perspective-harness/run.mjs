@@ -50,4 +50,37 @@ writeFileSync(join(OUT, 'results.json'), JSON.stringify(results, null, 2));
 const bad = checks.filter(c => !c.ok);
 for (const c of checks) console.log(c.ok ? 'PASS' : 'FAIL', c.name, JSON.stringify(c.detail));
 console.log(`${checks.length - bad.length}/${checks.length} checks passed on ${results.renderer}`);
+
+// ---- Phase 5 keyframe cache (docs/evidence/perspective-cache)
+const OUT2 = join(ROOT, 'docs', 'evidence', 'perspective-cache');
+const cr = await pg.evaluate(() => H.runCache());
+mkdirSync(OUT2, {recursive: true});
+for (const [k, v] of Object.entries(cr.images)) writeFileSync(join(OUT2, k + '.png'), Buffer.from(v, 'base64'));
+const cc = [], cchk = (name, ok, detail) => { cc.push({name, ok: !!ok, detail}); };
+{
+  const a = cr.results.cases.static, m = cr.results.cases.moving, L = cr.results.cases.largeMotion;
+  cchk('cache static: combined coverage > live-only at the same lifted pose (>= +0.5 points)', a.gain >= 0.005, [a.liveOnlyCoverage, a.combinedCoverage]);
+  cchk('cache static: cache fills >= 300 px', a.cacheFill.filledPixels >= 300, a.cacheFill.filledPixels);
+  cchk('cache static: filled pixels match ray-cast truth (same colour within one 5 px grid cell: MAE <= 6, <= 5% over 40)', a.cacheFill.rgbMaeWithinCell <= 6 && a.cacheFill.fracOver40WithinCell <= 0.05, a.cacheFill);
+  cchk('cache static: valid live pixels are never touched', a.cacheFill.liveValidPixelsChanged === 0, a.cacheFill.liveValidPixelsChanged);
+  cchk('cache static: no stale box pixels (ghost <= 10 px)', a.ghostPixels <= 10, a.ghostPixels);
+  cchk('cache static: a keyframe with one observation draws nothing', a.unconfirmedDrawn === 0, a.unconfirmedDrawn);
+  cchk('cache static: coverage debug view shows live, cache and hole in three colours', a.debugClassPixels.live > 0 && a.debugClassPixels.cache > 0 && a.debugClassPixels.hole > 0 && a.debugClassMatchMin >= 0.99, [a.debugClassPixels, a.debugClassMatchMin]);
+  cchk('cache static: controller probe (live OR cache, 64 px) agrees with the full render within 2 points', Math.abs(a.probeUnionCoverage64 - a.combinedCoverage) <= 0.02, [a.probeUnionCoverage64, a.combinedCoverage]);
+  cchk('cache static: epoch change (cache dropped) renders exactly the live result', a.afterEpochClearEqualsLive, a.afterEpochClearCoverage);
+  cchk('cache static: at 12 deg (above the 0.15 cap) cache still adds coverage with correct colours', a.lift12.combined > a.lift12.live && a.lift12.cacheFill.rgbMaeWithinCell <= 6, a.lift12);
+  cchk('cache moving: rejection OFF control shows a ghost (>= 100 px), so the test discriminates', m.ghostRejectionOff >= 100, m.ghostRejectionOff);
+  cchk('cache moving: no ghost with rejection (<= 10 px)', m.ghostWithRejection <= 10, [m.ghostWithRejection, m.liveOnlyGhost]);
+  cchk('cache moving: live-only has no ghost either', m.liveOnlyGhost <= 10, m.liveOnlyGhost);
+  // looser than the static case on purpose: keyframes from before the move show table where the moved box's silhouette now is, so the one-grid-cell halo around the box is table-coloured (documented)
+  cchk('cache moving: the strip is still filled by the correct (non-stale) keyframe (within-cell MAE <= 10, <= 12% over 40)', m.coverage.combinedWithRejection > m.coverage.live && m.cacheFill.rgbMaeWithinCell <= 10 && m.cacheFill.fracOver40WithinCell <= 0.12, [m.coverage, m.cacheFill]);
+  cchk('cache large motion: free-space share trips the motion gate (> 25%)', L.suppressed, L);
+}
+cr.results.checks = cc;
+writeFileSync(join(OUT2, 'results.json'), JSON.stringify(cr.results, null, 2));
+for (const c of cc) console.log(c.ok ? 'PASS' : 'FAIL', c.name, JSON.stringify(c.detail));
+const cbad = cc.filter(c => !c.ok);
+console.log(`${cc.length - cbad.length}/${cc.length} cache checks passed`);
+bad.push(...cbad);
+
 await b.close(); srv.close(); process.exit(bad.length ? 1 : 0);

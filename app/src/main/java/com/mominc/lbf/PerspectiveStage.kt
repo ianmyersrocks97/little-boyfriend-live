@@ -6,6 +6,7 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.nio.FloatBuffer
 import java.nio.ShortBuffer
+import kotlin.math.max
 
 /**
  * Phase 2 + 3 SceneStage (docs/MINIATURE_PERSPECTIVE_PLAN.md sections 5, 6): depth mesh rendered from a virtual camera that
@@ -16,6 +17,9 @@ import java.nio.ShortBuffer
  * (drops to identity at once if a lifted frame fails it). Mesh work is skipped entirely when the flag is off.
  * Memory: two full-size RGBA targets + one 16-bit depth buffer (~21 MB at 1080x1920) + a few KB of probe targets.
  * ponytail: up to 5 tiny sync readbacks (<= ~8 KB each) per fresh pose; PBOs if profiling says the stalls matter.
+ * Phase 5 (PerspectiveFlags.surfaceCache, Q3): a rolling keyframe cache (PerspectiveCache.kt) drawn ONLY into pixels the live mesh left
+ * invalid; its coverage feeds the lift controller. Cache GL objects exist only while the flag is on; any cache failure disables the
+ * cache alone (live mesh continues). Design + ceilings: docs/PERSPECTIVE_DECISIONS.md "Phase 5".
  * UNVERIFIED on device.
  */
 class PerspectiveStage(
@@ -31,6 +35,9 @@ class PerspectiveStage(
   val ladder = QualityLadder()
   val controller = LiftController()
   private val camera = VirtualCamera()
+  private val camCache = VirtualCamera(CacheConst.CACHE_TRANSLATION_CAP)
+  /** Camera whose cap/solve is in force this frame (the cache raises the translation cap only while it backs the view). */
+  private var solveCam = camera
   private val pivot = PivotEstimator()
   private val meter = CoverageMeter(LOW_W * LOW_H_MAX)
 
@@ -42,8 +49,13 @@ class PerspectiveStage(
   @Volatile private var note = "idle"
   /** "pitch 31 lift 6.2/8.1 (cap 8.6) cov 99% grid 128 Q2 p95 3.1ms probes 1" */
   val status: String get() =
-    "$note pitch ${"%.0f".format(pitchDeg)} lift ${"%.1f".format(controller.applied)}/${"%.1f".format(controller.desired)} (cap ${"%.1f".format(camera.maxLiftDeg)}) " +
-      "cov ${(coverage * 100).toInt()}% grid ${ladder.grid} ${ladder.quality} p95 ${"%.1f".format(ladder.p95)}ms probes ${controller.probes}"
+    "$note pitch ${"%.0f".format(pitchDeg)} lift ${"%.1f".format(controller.applied)}/${"%.1f".format(controller.desired)} (cap ${"%.1f".format(solveCam.maxLiftDeg)}) " +
+      "cov ${(coverage * 100).toInt()}% grid ${ladder.grid} ${ladder.quality} p95 ${"%.1f".format(ladder.p95)}ms probes ${controller.probes}" +
+      if (PerspectiveFlags.surfaceCache) " " + cacheStatus() else ""
+  /** "cache 3/8 conf 41% fill 2% mem 3.9MB" (+ note when suppressed / off-tier / broken) */
+  private fun cacheStatus(): String =
+    "cache ${cache.count}/${cache.maxSlots} conf ${(cache.meanConfirmed * 100).toInt()}% fill ${(fillFrac * 100).toInt()}% mem ${"%.1f".format(cacheBytes / 1048576f)}MB" +
+      (if (cacheBroken != null) " broken: $cacheBroken" else if (cache.suppressed) " motion" else if (!ladder.cacheOn) " off-tier" else "")
 
   // ---- GL objects
   private class Prog(val id: Int) {
@@ -103,6 +115,33 @@ class PerspectiveStage(
   private var epoch = Int.MIN_VALUE
   private var lastMeta: FrameMeta? = null
 
+  // ---- Phase 5 surface cache (GL objects are created lazily on the first keyframe and freed when the flag goes off)
+  /** Rebuilt on [init] (slot cap depends on the size); bookkeeping only, no GL. */
+  var cache = SurfaceCache()
+    private set
+  private class KeySlotGl(val key: Target, val maskA: Target, val maskB: Target) {
+    var cur = 0                                  // which mask holds the live state; the other is the agreement pass output
+    val mask get() = if (cur == 0) maskA else maskB
+    val spare get() = if (cur == 0) maskB else maskA
+    fun free() { key.free(); maskA.free(); maskB.free() }
+  }
+  private val slotGl = arrayOfNulls<KeySlotGl>(CacheConst.SLOTS)
+  private var kfProg: Prog? = null; private var agreeProg: Prog? = null; private var statsProg: Prog? = null
+  private var cacheProg: Prog? = null; private var compProg: Prog? = null; private var unionProg: Prog? = null
+  private var statTarget: Target? = null; private var lowCache: Target? = null; private var lowUnion: Target? = null
+  private var kw = 0; private var kh = 0
+  private var cacheBroken: String? = null
+  private var cacheActive = false
+  private var orderN = 0
+  private var cacheBytes = 0L
+  private var fillFrac = 0f
+  private var fillTick = 0
+  private var liveCov = 0f
+  private var sampleFill = false
+  private var haveLive = false
+  private val order = IntArray(CacheConst.SLOTS)
+  private val relM = FloatArray(16); private val keyM = FloatArray(16)
+
   override fun init(width: Int, height: Int) {
     releaseGl()
     w = width; h = height
@@ -123,6 +162,7 @@ class PerspectiveStage(
       pivotTarget = Target(PIV_W, pivH, depth = false, linear = false)
       val b = IntArray(2); glGenBuffers(2, b, 0); vbo = b[0]; ibo = b[1]
       gridLongest = 0
+      initCacheSizing()
       note = "ready"
     } catch (e: Exception) { fail(e) }
   }
@@ -133,6 +173,9 @@ class PerspectiveStage(
     meshProg = null; fillProg = null; probeProg = null
     meshTarget = null; outTarget = null; lowTarget = null; pivotTarget = null
     vbo = 0; ibo = 0; gridLongest = 0
+    kfProg = null; agreeProg = null; statsProg = null; cacheProg = null; compProg = null; unionProg = null
+    statTarget = null; lowCache = null; lowUnion = null
+    java.util.Arrays.fill(slotGl, null); cacheBytes = 0; cache.clear()
   }
 
   private fun releaseGl() {
@@ -143,6 +186,7 @@ class PerspectiveStage(
     meshTarget = null; outTarget = null; lowTarget = null; pivotTarget = null
     if (vbo != 0) { glDeleteBuffers(2, intArrayOf(vbo, ibo), 0); vbo = 0; ibo = 0 }
     gridLongest = 0
+    freeCacheGl()
   }
 
   private fun fail(e: Exception) {
@@ -153,17 +197,19 @@ class PerspectiveStage(
   }
 
   private fun passThrough(src: Int, why: String, cov: Float = 1f): Int {
-    controller.reset(); pivot.reset(); coverage = cov; note = why
+    controller.reset(); pivot.reset(); cache.clear(); coverage = cov; note = why
     return src
   }
 
   override fun process(srcTex: Int, width: Int, height: Int, meta: FrameMeta?): Int {
+    if (!PerspectiveFlags.surfaceCache && cacheBytes > 0) freeCacheGl()   // flag off: give the cache memory back
     if (!PerspectiveFlags.depthMesh) return passThrough(srcTex, "off")
     if (!vtfOk) return passThrough(srcTex, "no VTF", 0f)
     if (failed != null) return passThrough(srcTex, "disabled", 0f)
     if (width != w || height != h) init(width, height) // size change: rebuild targets (also re-checks VTF)
     if (!vtfOk || failed != null) return passThrough(srcTex, "disabled", 0f)
     val t0 = clockMs()
+    ladder.setCache(PerspectiveFlags.surfaceCache && cacheBroken == null)
     ladder.tick(t0, thermal)
     if (!ladder.meshOn) return passThrough(srcTex, if (thermal) "thermal" else "Q1")
     if (meta == null || !meta.depthLive) return passThrough(srcTex, "no depth")
@@ -180,15 +226,23 @@ class PerspectiveStage(
 
     var liftNow = 0f
     VirtualCamera.identity(matLift)
+    var havePivot = false
     if (PerspectiveFlags.virtualLift) {
       readPivot(src)
-      val havePivot = pivot.valid
+      havePivot = pivot.valid
       if (havePivot) {
         VirtualCamera.pivotPoint(pivot.depth, w, h, k[0], k[1], k[2], k[3], pivotCam)
         VirtualCamera.upInCamera(meta.cameraToWorld, meta.upWorld, upCam)
       }
-      liftNow = controller.update(t0, meta.tracking && havePivot && !thermal, PitchPolicy.liftDeg(pitchDeg), camera.maxLiftDeg, probe.also { it.src = src })
-      if (liftNow > 0f) liftNow = camera.solve(liftNow, pivotCam, upCam, matLift)
+    }
+    // Phase 5: keyframe cache (agreement + insertion + eviction); the lift controller then sees COMBINED coverage
+    cacheActive = false; orderN = 0
+    if (PerspectiveFlags.surfaceCache && ladder.cacheOn) cacheActive = cachePrepare(src, meta, havePivot)
+    else if (cache.count > 0) cache.clear()
+    solveCam = if (cacheActive) camCache else camera
+    if (PerspectiveFlags.virtualLift) {
+      liftNow = controller.update(t0, meta.tracking && havePivot && !thermal, PitchPolicy.liftDeg(pitchDeg), solveCam.maxLiftDeg, probe.also { it.src = src })
+      if (liftNow > 0f) liftNow = solveCam.solve(liftNow, pivotCam, upCam, matLift)
     } else controller.reset()
 
     renderFull(src, if (liftNow > 0f) matLift else matId)
@@ -199,6 +253,9 @@ class PerspectiveStage(
       renderFull(src, matId); cov = measureOutput()
     }
     coverage = cov
+    if (haveLive) { fillFrac = max(0f, cov - liveCov); haveLive = false; sampleFill = false }
+    else if (!cacheActive) fillFrac = 0f
+    if (cacheActive && ++fillTick >= 16) { sampleFill = true; fillTick = 0 }
     note = if (liftNow > 0f) "lift" else if (PerspectiveFlags.virtualLift) "id" else "mesh"
     ladder.record((clockMs() - t0).toFloat())
     return outTarget!!.tex
@@ -208,10 +265,16 @@ class PerspectiveStage(
   private val probe = object : CoverageProbe {
     var src = 0
     override fun coverage(liftDeg: Float): Float {
-      camera.solve(liftDeg, pivotCam, upCam, matLift)
+      solveCam.solve(liftDeg, pivotCam, upCam, matLift)
       val t = lowTarget!!
       drawMesh(src, t, matLift)
-      read(t)
+      if (cacheActive && orderN > 0) {
+        // combined coverage = live OR cache at probe resolution (still one tiny readback)
+        drawCache(lowCache!!, 0, matLift)
+        quadPass(unionProg!!, lowUnion!!) { p -> bindTex(p, "uA", 0, t.tex); bindTex(p, "uB", 1, lowCache!!.tex) }
+        glActiveTexture(GL_TEXTURE0)
+        read(lowUnion!!)
+      } else read(t)
       return meter.measure(readArr, t.w, t.h, aperture)
     }
     override fun centralOk() = meter.centralOk
@@ -236,6 +299,12 @@ class PerspectiveStage(
       glUniform2f(p.u("uTexel"), 1f / w, 1f / h); glUniform1f(p.u("uDebug"), dbg)
     }
     glActiveTexture(GL_TEXTURE0)
+    if (cacheActive && orderN > 0) {
+      if (sampleFill) { liveCov = measureOutput(); haveLive = true }                    // live-only coverage, for the diag fill%
+      drawCache(meshTarget!!, outTarget!!.tex, m)                                        // only where the live result is invalid
+      quadPass(compProg!!, outTarget!!) { p -> bindTex(p, "uCache", 0, meshTarget!!.tex); glUniform1f(p.u("uDebug"), dbg) }
+      glActiveTexture(GL_TEXTURE0)
+    }
   }
 
   /** Low-res validity of the real output, same meter as the candidates. Leaves [meter] holding the result. */
@@ -315,6 +384,168 @@ class PerspectiveStage(
     glBufferData(GL_ELEMENT_ARRAY_BUFFER, idx.size * 2, ib, GL_STATIC_DRAW)
     glBindBuffer(GL_ARRAY_BUFFER, 0); glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, 0)
     gridLongest = longest; gridW = w; gridH = h; gridNx = nx; gridNy = ny; indexCount = idx.size
+  }
+
+  // =====================================================================================================================
+  // Phase 5: keyframe cache GL passes. Scheduling/eviction rules live in PerspectiveCache.kt (unit tested).
+  // =====================================================================================================================
+
+  private fun initCacheSizing() {
+    val d = IntArray(2); CacheBudget.keyDims(w, h, d); kw = d[0]; kh = d[1]
+    val cap = CacheBudget.maxSlots(kw, kh, LOW_W, lowH)
+    cache = SurfaceCache(cap.coerceIn(1, CacheConst.SLOTS))
+    // hard 32 MB cap including textures + metadata: asserted, not assumed
+    check(CacheBudget.totalBytes(cache.maxSlots, kw, kh, LOW_W, lowH) <= CacheConst.HARD_CAP_BYTES) { "cache over 32 MB" }
+    cacheBroken = null
+  }
+
+  private fun cacheFail(e: Exception) {
+    cacheBroken = e.message ?: e.javaClass.simpleName
+    android.util.Log.w("LBF", "perspective cache disabled: $cacheBroken")
+    cache.clear(); freeCacheGl()
+  }
+
+  private fun freeCacheGl() {
+    for (i in slotGl.indices) { slotGl[i]?.free(); slotGl[i] = null }
+    for (p in arrayOf(kfProg, agreeProg, statsProg, cacheProg, compProg, unionProg)) if (p != null) glDeleteProgram(p.id)
+    kfProg = null; agreeProg = null; statsProg = null; cacheProg = null; compProg = null; unionProg = null
+    statTarget?.free(); lowCache?.free(); lowUnion?.free()
+    statTarget = null; lowCache = null; lowUnion = null
+    cacheBytes = 0; cache.clear()
+  }
+
+  private fun ensureCacheGl() {
+    if (kfProg != null) return
+    kfProg = Prog(build("perspective_quad.vert", "perspective_kf.frag"))
+    agreeProg = Prog(build("perspective_quad.vert", "perspective_agree.frag"))
+    statsProg = Prog(build("perspective_quad.vert", "perspective_stats.frag"))
+    cacheProg = Prog(build("perspective_cache.vert", "perspective_cache.frag"))
+    compProg = Prog(build("perspective_quad.vert", "perspective_cachecomp.frag"))
+    unionProg = Prog(build("perspective_quad.vert", "perspective_union.frag"))
+    statTarget = Target(CacheConst.STAT_CELLS * CacheConst.SLOTS, CacheConst.STAT_CELLS, depth = false, linear = false)
+    lowCache = Target(LOW_W, lowH, depth = true, linear = false)
+    lowUnion = Target(LOW_W, lowH, depth = false, linear = false)
+    cacheBytes = CacheBudget.fixedBytes(LOW_W, lowH)
+  }
+
+  private fun slotGlFor(i: Int): KeySlotGl {
+    slotGl[i]?.let { return it }
+    val g = KeySlotGl(Target(kw, kh, depth = false, linear = true), Target(kw, kh, depth = false, linear = false), Target(kw, kh, depth = false, linear = false))
+    slotGl[i] = g; cacheBytes += CacheBudget.slotBytes(kw, kh)
+    check(cacheBytes <= CacheConst.HARD_CAP_BYTES) { "cache over 32 MB" }
+    return g
+  }
+
+  /** Per fresh pose: expire, ONE agreement pass (only on a new depth timestamp), at most ONE insertion. True when cache pixels may be drawn. */
+  private fun cachePrepare(src: Int, meta: FrameMeta, havePivot: Boolean): Boolean {
+    if (cacheBroken != null) return false
+    if (!cache.beginFrame(meta.sessionEpoch, meta.tracking)) return false
+    try {
+      ensureCacheGl()
+      val now = meta.timestampNs; val tsd = meta.depthTimestampNs
+      cache.expire(now, meta.cameraToWorld, if (havePivot) pivotCam else null)
+      if (cache.agreementDue(tsd, now)) { runAgreement(src, meta, now); cache.markAgreement(tsd, now) }
+      val frac = if (havePivot) pivot.fraction else 0f
+      if (cache.shouldInsert(now, meta.cameraToWorld, tsd, if (havePivot) frac - cache.lastKeyValidFrac else 0f)) insertKeyframe(src, meta, tsd, frac)
+      if (cache.suppressed) return false
+      orderN = cache.order(now, meta.cameraToWorld, order)
+      return orderN > 0
+    } catch (e: Exception) { cacheFail(e); return false }
+  }
+
+  private fun insertKeyframe(src: Int, meta: FrameMeta, tsd: Long, validFrac: Float) {
+    val sx = kw.toFloat() / w; val sy = kh.toFloat() / h
+    val i = cache.insert(meta.timestampNs, meta.cameraToWorld, tsd, k[0] * sx, k[1] * sy, k[2] * sx, k[3] * sy, validFrac)
+    val g = slotGlFor(i)
+    quadPass(kfProg!!, g.key) { p -> bindTex(p, "uSrc", 0, src); glUniform2f(p.u("uSize"), w.toFloat(), h.toFloat()) }
+    g.cur = 0
+    glBindFramebuffer(GL_FRAMEBUFFER, g.mask.fbo); glClearColor(0f, 0f, 0f, 0f); glClear(GL_COLOR_BUFFER_BIT) // obs 1, alive
+    glBindFramebuffer(GL_FRAMEBUFFER, 0)
+  }
+
+  /** Agreement of every counted keyframe against the CURRENT depth, then one 2 KB stats readback (confirmed/alive shares + motion gate). */
+  private fun runAgreement(src: Int, meta: FrameMeta, now: Long) {
+    val ap = agreeProg!!
+    var bits = 0; var passes = 0
+    for (i in cache.slots.indices) {
+      if (!cache.canObserve(i, now)) continue
+      val g = slotGl[i] ?: continue
+      val s = cache.slots[i]
+      CachePose.relative(meta.cameraToWorld, s.c2w, relM)
+      quadPass(ap, g.spare) { p ->
+        bindTex(p, "uKey", 0, g.key.tex); bindTex(p, "uMaskIn", 1, g.mask.tex); bindTex(p, "uCur", 2, src)
+        glUniform2f(p.u("uKeySize"), kw.toFloat(), kh.toFloat()); glUniform2f(p.u("uCurSize"), w.toFloat(), h.toFloat())
+        glUniform4f(p.u("uKs"), s.fx, s.fy, s.cx, s.cy); glUniform4f(p.u("uKc"), k[0], k[1], k[2], k[3])
+        glUniformMatrix4fv(p.u("uKeyToCur"), 1, false, relM, 0)
+        glUniform1f(p.u("uReject"), 1f); glUniform1f(p.u("uInc"), CacheConst.STEP_8 / 255f)
+      }
+      g.cur = 1 - g.cur
+      cache.observed(i, now); bits = bits or (1 shl i); passes++
+    }
+    glActiveTexture(GL_TEXTURE0)
+    if (passes == 0) return
+    val st = statTarget!!; val sp = statsProg!!
+    glBindFramebuffer(GL_FRAMEBUFFER, st.fbo)
+    glDisable(GL_BLEND); glDisable(GL_DEPTH_TEST); glDisable(GL_SCISSOR_TEST)
+    glUseProgram(sp.id)
+    val a = sp.a("aPos"); quad.position(0)
+    glVertexAttribPointer(a, 2, GL_FLOAT, false, 0, quad); glEnableVertexAttribArray(a)
+    val cells = CacheConst.STAT_CELLS
+    for (i in cache.slots.indices) {
+      if (bits and (1 shl i) == 0) continue
+      val g = slotGl[i]!!
+      glViewport(i * cells, 0, cells, cells)
+      bindTex(sp, "uKey", 0, g.key.tex); bindTex(sp, "uMask", 1, g.mask.tex)
+      glUniform2f(sp.u("uKeySize"), kw.toFloat(), kh.toFloat()); glUniform1f(sp.u("uConf"), ((CacheConst.OBS_REQUIRED - 1) * CacheConst.STEP_8 - 0.5f) / 255f)
+      glDrawArrays(GL_TRIANGLE_STRIP, 0, 4)
+    }
+    glDisableVertexAttribArray(a); glBindFramebuffer(GL_FRAMEBUFFER, 0); glActiveTexture(GL_TEXTURE0)
+    read(st)
+    var cmp = 0f; var vio = 0f
+    val n = cells * cells * 255f
+    for (i in cache.slots.indices) {
+      if (bits and (1 shl i) == 0) continue
+      var c0 = 0; var c1 = 0; var c2 = 0; var c3 = 0
+      for (y in 0 until cells) for (x in 0 until cells) {
+        val o = (y * st.w + i * cells + x) * 4
+        c0 += readArr[o].toInt() and 255; c1 += readArr[o + 1].toInt() and 255; c2 += readArr[o + 2].toInt() and 255; c3 += readArr[o + 3].toInt() and 255
+      }
+      cmp += c1 / n; vio += c2 / n
+      cache.applyStats(i, c0 / n, c3 / n, c2 / n)
+    }
+    cache.applyMotion(cmp, vio, passes)
+  }
+
+  /** Draw the ordered keyframe meshes into [t] (cleared first). [live] != 0: drop fragments where that texture is already valid. */
+  private fun drawCache(t: Target, live: Int, m: FloatArray) {
+    val p = cacheProg!!
+    glBindFramebuffer(GL_FRAMEBUFFER, t.fbo)
+    glViewport(0, 0, t.w, t.h)
+    glDisable(GL_BLEND); glDisable(GL_CULL_FACE); glDisable(GL_SCISSOR_TEST)
+    glEnable(GL_DEPTH_TEST); glDepthFunc(GL_LESS); glDepthMask(true)
+    glClearColor(0f, 0f, 0f, 0f); glClearDepthf(1f)
+    glClear(GL_COLOR_BUFFER_BIT or GL_DEPTH_BUFFER_BIT)
+    glUseProgram(p.id)
+    glUniform2f(p.u("uKeySize"), kw.toFloat(), kh.toFloat()); glUniform4f(p.u("uKp"), k[0], k[1], k[2], k[3])
+    glUniform2f(p.u("uOut"), w.toFloat(), h.toFloat()); glUniform2f(p.u("uStep"), 1f / (gridNx - 1), 1f / (gridNy - 1))
+    glUniform1f(p.u("uConf"), ((CacheConst.OBS_REQUIRED - 1) * CacheConst.STEP_8 - 0.5f) / 255f); glUniform1f(p.u("uUseLive"), if (live != 0) 1f else 0f)
+    glBindBuffer(GL_ARRAY_BUFFER, vbo); glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, ibo)
+    val a = p.a("aGrid")
+    glEnableVertexAttribArray(a); glVertexAttribPointer(a, 2, GL_FLOAT, false, 0, 0)
+    val c2w = lastMeta!!.cameraToWorld
+    for (n in 0 until orderN) {
+      val i = order[n]; val g = slotGl[i] ?: continue; val s = cache.slots[i]
+      CachePose.relative(c2w, s.c2w, relM); CachePose.mul(m, relM, keyM)
+      bindTex(p, "uKey", 0, g.key.tex); bindTex(p, "uMask", 1, g.mask.tex); bindTex(p, "uLive", 2, if (live != 0) live else g.key.tex)
+      glUniform4f(p.u("uKs"), s.fx, s.fy, s.cx, s.cy); glUniformMatrix4fv(p.u("uM"), 1, false, keyM, 0)
+      glUniform1f(p.u("uBias"), n * 0.01f) // later (less compatible) keyframes must be >= 1 cm nearer per rank to win a pixel
+      glDrawElements(GL_TRIANGLES, indexCount, GL_UNSIGNED_SHORT, 0)
+    }
+    glDisableVertexAttribArray(a)
+    glBindBuffer(GL_ARRAY_BUFFER, 0); glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, 0)
+    glDisable(GL_DEPTH_TEST)
+    glActiveTexture(GL_TEXTURE0)
+    glBindFramebuffer(GL_FRAMEBUFFER, 0)
   }
 
   private fun build(vert: String, frag: String): Int {
