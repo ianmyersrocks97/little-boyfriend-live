@@ -32,6 +32,7 @@ void main() {
   float w = smoothstep(0.10, 0.45, mag) * 0.5;
   float br = mix(fixedDir, oriented, w);
   float bright = smoothstep(0.55, 0.9, l);
-  c *= 1.0 + br * 0.17 * (1.0 - 0.75 * bright);
+  float calm = 0.4 + 0.6 * smoothstep(0.05, 0.3, mag);   // calm on flat walls, marks where the form turns
+  c *= 1.0 + br * 0.15 * calm * (1.0 - 0.75 * bright);
   gl_FragColor = vec4(clamp(c, 0.0, 1.0), 1.0);
 }

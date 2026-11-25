@@ -72,7 +72,7 @@
   {
    "id": "clay",
    "name": "Claymation",
-   "status": "candidate",
+   "status": "ship",
    "passes": [
     {
      "frag": "base_h.glsl",
@@ -102,7 +102,7 @@
   {
    "id": "felt",
    "name": "Wool Felt",
-   "status": "candidate",
+   "status": "ship",
    "passes": [
     {
      "frag": "base_h.glsl",
@@ -155,7 +155,7 @@
   {
    "id": "printed_comic",
    "name": "Printed Comic",
-   "status": "candidate",
+   "status": "ship",
    "passes": [
     {
      "frag": "base_h.glsl",
@@ -177,7 +177,7 @@
   {
    "id": "gouache",
    "name": "Painted World",
-   "status": "candidate",
+   "status": "ship",
    "passes": [
     {
      "frag": "base_h.glsl",
@@ -199,7 +199,7 @@
   {
    "id": "crosshatch_ink",
    "name": "Crosshatch Ink",
-   "status": "candidate",
+   "status": "ship",
    "passes": [
     {
      "frag": "base_h.glsl",
@@ -227,7 +227,7 @@
   {
    "id": "watercolor",
    "name": "Watercolor",
-   "status": "candidate",
+   "status": "ship",
    "passes": [
     {
      "frag": "base_h.glsl",
