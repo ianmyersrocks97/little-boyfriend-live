@@ -3,6 +3,7 @@
 //   node tools/web/check_parity.mjs --write    -> regenerate the Kotlin-derived parts of web/effects.v1.json (the "web" section is kept)
 import {readFileSync, writeFileSync, existsSync, readdirSync} from 'node:fs';
 import {createHash} from 'node:crypto';
+import {execFileSync} from 'node:child_process';
 import {resolve, dirname} from 'node:path';
 import {fileURLToPath, pathToFileURL} from 'node:url';
 import {extractAll} from './extract_shaders.mjs';
@@ -227,6 +228,20 @@ async function main() {
   }
   errs.push(...fd);
   console.log(fd.length ? `FAIL frames: ${fd.slice(0, 4).join('; ')}` : `OK   web/frames == app/src/main/assets/frames (${readdirSync(ASSETS).length} frames, byte-identical)`);
+
+  // 6) Material Worlds library == the pinned lab commit, byte for byte (web/materials/SOURCE.txt names it)
+  {
+    const COMMIT = 'd091139', DIR = 'app/src/main/assets/shaders/material/', md2 = [];
+    const files = execFileSync('git', ['ls-tree', '-r', '--name-only', COMMIT, DIR], {cwd: root, encoding: 'utf8'}).split('\n').filter(Boolean);
+    for (const f of files) {
+      const rel = f.slice(DIR.length), w = `${root}/web/materials/${rel}`;
+      if (!existsSync(w)) { md2.push('missing web/materials/' + rel); continue; }
+      const want = execFileSync('git', ['show', `${COMMIT}:${f}`], {cwd: root, maxBuffer: 1 << 26});
+      if (!want.equals(readFileSync(w))) md2.push('differs web/materials/' + rel);
+    }
+    errs.push(...md2);
+    console.log(md2.length ? `FAIL materials: ${md2.slice(0, 4).join('; ')}` : `OK   web/materials == ${COMMIT}:${DIR} (${files.length} files, byte-identical)`);
+  }
 
   if (errs.length) { console.error(`\nPARITY FAILED (${errs.length} problems)`); for (const e of errs.slice(0, 30)) console.error('  ' + e); process.exit(1); }
   console.log('\nPARITY OK');

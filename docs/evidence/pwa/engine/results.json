@@ -1,5 +1,5 @@
 {
- "date": "2026-11-24T23:46:07.967Z",
+ "date": "2026-11-25T00:09:59.197Z",
  "results": [
   {
    "name": "check_parity passes",
@@ -19,32 +19,32 @@
   {
    "name": "dollhouse: reveal animation runs (state scanning->revealing->focused, image converges)",
    "ok": true,
-   "detail": "meanAbsDiffToFinal early=58.0 400ms=13.5 1200ms=0.00 samples=77 final=focused"
+   "detail": "meanAbsDiffToFinal early=57.9 400ms=13.7 1200ms=0.00 samples=111 final=focused"
   },
   {
    "name": "dollhouse: renders non-blank",
    "ok": true,
-   "detail": "std=52.6 mean=101.4 colours=527 (frosted mean=114.8 std=44.5) png=431123B vs frosted 379948B"
+   "detail": "std=52.5 mean=101.5 colours=518 (frosted mean=114.9 std=44.5) png=431003B vs frosted 379126B"
   },
   {
    "name": "birdhouse: reveal animation runs (state scanning->revealing->focused, image converges)",
    "ok": true,
-   "detail": "meanAbsDiffToFinal early=53.0 400ms=8.9 1200ms=0.00 samples=65 final=focused"
+   "detail": "meanAbsDiffToFinal early=53.0 400ms=9.4 1200ms=0.00 samples=110 final=focused"
   },
   {
    "name": "birdhouse: renders non-blank",
    "ok": true,
-   "detail": "std=55.3 mean=92.5 colours=510 (frosted mean=105.9 std=53.2) png=523401B vs frosted 495868B"
+   "detail": "std=55.5 mean=92.5 colours=504 (frosted mean=105.9 std=53.2) png=522872B vs frosted 496264B"
   },
   {
    "name": "mason_jar: reveal animation runs (state scanning->revealing->focused, image converges)",
    "ok": true,
-   "detail": "meanAbsDiffToFinal early=57.2 400ms=15.5 1200ms=0.00 samples=62 final=focused"
+   "detail": "meanAbsDiffToFinal early=57.2 400ms=15.3 1200ms=0.00 samples=111 final=focused"
   },
   {
    "name": "mason_jar: renders non-blank",
    "ok": true,
-   "detail": "std=53.4 mean=111.6 colours=710 (frosted mean=124.0 std=40.7) png=493682B vs frosted 433079B"
+   "detail": "std=53.9 mean=110.1 colours=717 (frosted mean=124.1 std=40.7) png=495913B vs frosted 433430B"
   },
   {
    "name": "cardboard_box: reveal animation runs (state scanning->revealing->focused, image converges)",
@@ -54,12 +54,12 @@
   {
    "name": "cardboard_box: renders non-blank",
    "ok": true,
-   "detail": "std=46.8 mean=106.6 colours=543 (frosted mean=121.5 std=34.9) png=455806B vs frosted 421754B"
+   "detail": "std=46.9 mean=106.7 colours=527 (frosted mean=121.5 std=34.9) png=457350B vs frosted 421609B"
   },
   {
    "name": "frame renders differ between frame ids",
    "ok": true,
-   "detail": "{\"dollhouse\":431123,\"birdhouse\":523401,\"mason_jar\":493682,\"cardboard_box\":455806}"
+   "detail": "{\"dollhouse\":431003,\"birdhouse\":522872,\"mason_jar\":495913,\"cardboard_box\":457350}"
   },
   {
    "name": "dollhouse: reveal filmstrip saved, ends focused",
@@ -89,7 +89,7 @@
   {
    "name": "webgl context loss + restore: renderer rebuilds, frame reloads, output non-blank",
    "ok": true,
-   "detail": "lost=1 reveal=focused std=50.1 colours=344"
+   "detail": "lost=1 reveal=focused std=54.8 colours=344"
   },
   {
    "name": "material colour: index 1 recolours the dollhouse plastic (pink -> teal), index 0 restores the original, index wraps",
@@ -114,17 +114,17 @@
   {
    "name": "photo(): decodable JPEG, 9:16 window",
    "ok": true,
-   "detail": "{\"type\":\"image/jpeg\",\"size\":109667,\"head\":[255,216,255],\"tail\":[255,217],\"w\":540,\"h\":960}"
+   "detail": "{\"type\":\"image/jpeg\",\"size\":109115,\"head\":[255,216,255],\"tail\":[255,217],\"w\":540,\"h\":960}"
   },
   {
    "name": "fake camera <video> drives the renderer (rVFC upload)",
    "ok": true,
-   "detail": "{\"video\":\"1280x720\",\"fps\":22.8,\"uniqueFps\":4.7}"
+   "detail": "{\"video\":\"1280x720\",\"fps\":22.1,\"uniqueFps\":4.3}"
   },
   {
    "name": "every setter runs without throwing",
    "ok": true,
-   "detail": "{\"fps\":7.620499142693845,\"uniqueFps\":3.8102495713469224,\"ms\":0.3099999189376831,\"quality\":\"low\",\"w\":360,\"h\":640,\"held\":1.9051247856734612,\"misses\":18,\"reveal\":\"focused\",\"tempo\":null,\"material\":\"original\",\"material_executions\":0,\"material_switches\":0,\"unique_poses\":23,\"presented\":98,\"material_status\":\"\"}"
+   "detail": "{\"fps\":15.737188944624762,\"uniqueFps\":4.917871545195238,\"ms\":0.3599999666213989,\"quality\":\"low\",\"w\":360,\"h\":640,\"held\":4.917871545195238,\"misses\":18,\"reveal\":\"focused\",\"tempo\":null,\"material\":\"original\",\"material_executions\":0,\"material_switches\":0,\"unique_poses\":24,\"presented\":103,\"material_status\":\"\"}"
   },
   {
    "name": "web render == hand-wired native-shader reference (mean abs diff < 1.5/255, <2% of pixels off by >4)",
@@ -139,7 +139,7 @@
   {
    "name": "look presets/grain render",
    "ok": true,
-   "detail": "std 52.3"
+   "detail": "std 52.4"
   },
   {
    "name": "adaptive quality: steps high -> balanced -> low on sustained misses",

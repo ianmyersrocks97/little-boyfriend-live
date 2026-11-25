@@ -1,0 +1,2 @@
+Source: branch w/materials-lab @ d091139
+Path:   app/src/main/assets/shaders/material/ (copied byte-identical; check: node tools/web/check_parity.mjs)

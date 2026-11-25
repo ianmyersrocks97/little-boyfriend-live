@@ -1,6 +1,252 @@
-{ "schema": 1, "version": "m0",
-  "materials": [
-    { "id": "original", "name": "Original", "status": "ship", "passes": [] },
-    { "id": "test_posterize", "name": "Test posterize", "status": "candidate",
-      "passes": [ { "frag": "test_posterize.glsl", "scale": 1.0 } ], "textures": [] }
-  ] }
+{
+ "schema": 1,
+ "version": "m1",
+ "materials": [
+  {
+   "id": "original",
+   "name": "Original",
+   "status": "ship",
+   "passes": [],
+   "textures": []
+  },
+  {
+   "id": "anime_cel",
+   "name": "Anime",
+   "status": "ship",
+   "passes": [
+    {
+     "frag": "base_h.glsl",
+     "scale": 0.5
+    },
+    {
+     "frag": "base_v.glsl",
+     "scale": 0.5
+    },
+    {
+     "frag": "anime_cel.glsl",
+     "scale": 1.0
+    }
+   ],
+   "textures": []
+  },
+  {
+   "id": "graphite",
+   "name": "Pencil",
+   "status": "ship",
+   "passes": [
+    {
+     "frag": "graphite_blur.glsl",
+     "scale": 0.5
+    },
+    {
+     "frag": "graphite.glsl",
+     "scale": 1.0
+    }
+   ],
+   "textures": [
+    "textures/hatch_a.png",
+    "textures/hatch_b.png",
+    "textures/paper_tooth.png"
+   ]
+  },
+  {
+   "id": "soft_pixel",
+   "name": "Soft Pixel",
+   "status": "ship",
+   "passes": [
+    {
+     "frag": "soft_pixel.glsl",
+     "scale": 1.0
+    }
+   ],
+   "textures": []
+  },
+  {
+   "id": "clay",
+   "name": "Claymation",
+   "status": "candidate",
+   "passes": [
+    {
+     "frag": "base_h.glsl",
+     "scale": 0.5
+    },
+    {
+     "frag": "base_v.glsl",
+     "scale": 0.5
+    },
+    {
+     "frag": "strong_h.glsl",
+     "scale": 0.5
+    },
+    {
+     "frag": "strong_v.glsl",
+     "scale": 0.5
+    },
+    {
+     "frag": "clay.glsl",
+     "scale": 1.0
+    }
+   ],
+   "textures": [
+    "textures/clay_micro.png",
+    "textures/fingerprints.png"
+   ]
+  },
+  {
+   "id": "felt",
+   "name": "Wool Felt",
+   "status": "candidate",
+   "passes": [
+    {
+     "frag": "base_h.glsl",
+     "scale": 0.5
+    },
+    {
+     "frag": "base_v.glsl",
+     "scale": 0.5
+    },
+    {
+     "frag": "felt.glsl",
+     "scale": 1.0
+    }
+   ],
+   "textures": [
+    "textures/felt_fiber.png"
+   ]
+  },
+  {
+   "id": "paper_cutout",
+   "name": "Paper Cutout",
+   "status": "ship",
+   "passes": [
+    {
+     "frag": "base_h.glsl",
+     "scale": 0.5
+    },
+    {
+     "frag": "base_v.glsl",
+     "scale": 0.5
+    },
+    {
+     "frag": "paper_cutout.glsl",
+     "scale": 1.0
+    }
+   ],
+   "textures": [
+    "textures/paper_tooth.png"
+   ]
+  },
+  {
+   "id": "printed_comic",
+   "name": "Printed Comic",
+   "status": "candidate",
+   "passes": [
+    {
+     "frag": "base_h.glsl",
+     "scale": 0.5
+    },
+    {
+     "frag": "base_v.glsl",
+     "scale": 0.5
+    },
+    {
+     "frag": "printed_comic.glsl",
+     "scale": 1.0
+    }
+   ],
+   "textures": [
+    "textures/paper_tooth.png"
+   ]
+  },
+  {
+   "id": "gouache",
+   "name": "Painted World",
+   "status": "candidate",
+   "passes": [
+    {
+     "frag": "base_h.glsl",
+     "scale": 0.5
+    },
+    {
+     "frag": "base_v.glsl",
+     "scale": 0.5
+    },
+    {
+     "frag": "gouache.glsl",
+     "scale": 1.0
+    }
+   ],
+   "textures": [
+    "textures/brush.png"
+   ]
+  },
+  {
+   "id": "crosshatch_ink",
+   "name": "Crosshatch Ink",
+   "status": "candidate",
+   "passes": [
+    {
+     "frag": "graphite_blur.glsl",
+     "scale": 0.5
+    },
+    {
+     "frag": "crosshatch_ink.glsl",
+     "scale": 1.0
+    }
+   ],
+   "textures": [
+    "textures/hatch_a.png",
+    "textures/hatch_b.png",
+    "textures/paper_tooth.png"
+   ]
+  },
+  {
+   "id": "watercolor",
+   "name": "Watercolor",
+   "status": "candidate",
+   "passes": [
+    {
+     "frag": "base_h.glsl",
+     "scale": 0.5
+    },
+    {
+     "frag": "base_v.glsl",
+     "scale": 0.5
+    },
+    {
+     "frag": "strong_h.glsl",
+     "scale": 0.5
+    },
+    {
+     "frag": "strong_v.glsl",
+     "scale": 0.5
+    },
+    {
+     "frag": "watercolor.glsl",
+     "scale": 1.0
+    }
+   ],
+   "textures": [
+    "textures/paper_tooth.png"
+   ]
+  },
+  {
+   "id": "kuwahara_oil",
+   "name": "Kuwahara Oil",
+   "status": "candidate",
+   "passes": [
+    {
+     "frag": "kuwahara.glsl",
+     "scale": 0.5
+    },
+    {
+     "frag": "kuwahara_oil.glsl",
+     "scale": 1.0
+    }
+   ],
+   "textures": [
+    "textures/paper_tooth.png"
+   ]
+  }
+ ]
+}

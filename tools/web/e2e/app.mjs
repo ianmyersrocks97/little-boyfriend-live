@@ -166,37 +166,44 @@ if (await page.isVisible('#overlay iframe')) await page.evaluate(() => document.
 await page.waitForFunction(() => !document.querySelector('#overlay iframe'), null, { timeout: 5000 }).catch(() => {});
 ok('Universe closes', !(await page.isVisible('#overlay iframe')));
 
-// 8. material runner -------------------------------------------------------------------------------------------------------
+// 8. Material Worlds ---------------------------------------------------------------------------------------------------------
+const MATDIR = resolve(OUT, '../materials'); mkdirSync(MATDIR, { recursive: true });
+const SHIP = ['anime_cel', 'graphite', 'soft_pixel', 'paper_cutout'], CAND = ['clay', 'felt', 'printed_comic', 'gouache', 'crosshatch_ink', 'watercolor', 'kuwahara_oil'];
 const mats = await ev(() => window.__lbf.renderer.listMaterials());
-ok('registry: Original + one candidate; settings hides Material (no ship status but Original)', mats.length === 2 && mats[0].id === 'original' && mats[1].status === 'candidate', JSON.stringify(mats));
+ok('registry from the lab commit: Original + 4 ship + 7 candidates', mats.length === 12 && mats[0].id === 'original' && SHIP.every(i => mats.find(m => m.id === i)?.status === 'ship') && CAND.every(i => mats.find(m => m.id === i)?.status === 'candidate'), mats.map(m => m.id + ':' + m.status).join(' '));
 await page.click('#b-gear'); await page.click('#tabs >> text=Scene');
-ok('Material item hidden while only Original ships', (await page.locator('#panel >> text=Material (camera picture only):').count()) === 0);
+const shownBtns = await page.locator('#panel .btn').allTextContents();
+ok('settings Material item: Original + Anime, Pencil, Soft Pixel, Paper Cutout only (no lab entries without ?lab=1)', ['Original', 'Anime', 'Pencil', 'Soft Pixel', 'Paper Cutout'].every(n => shownBtns.some(t => t.replace('✓ ', '') === n)) && !shownBtns.some(t => t.includes('(lab)') || /Claymation|Watercolor|Kuwahara/.test(t)), shownBtns.join(' | '));
+await page.click('#panel >> text=Anime');
+await until(async () => (await stats()).material === 'anime_cel', 15000);
+ok('choosing Anime in settings persists the id and activates it', (await ev(() => JSON.parse(localStorage.getItem('lbf.prefs')).material)) === 'anime_cel' && (await stats()).material === 'anime_cel');
 await page.click('#sheet-close');
-await ev(() => { window.__lbf.renderer.setQuality('low'); window.__lbf.renderer.setTempo('Exp 8'); });   // 8 unique poses/s
-await sleep(1000);
-const m0 = await stats();
-const sw = await ev(async () => window.__lbf.renderer.setMaterial('test_posterize'));
-await sleep(4000);
-const m1 = await stats();
-const ex = m1.material_executions - m0.material_executions, poses = m1.unique_poses - m0.unique_poses, sws = m1.material_switches - m0.material_switches, shown = m1.presented - m0.presented;
-ok('test material active and executes about once per unique pose, not per presented frame', sw === 'test_posterize' && m1.material === 'test_posterize' && ex > 0 && ex <= poses + sws && ex <= shown, `exec ${ex}, unique poses ${poses}, switches ${sws}, presented ${shown}`);
-const bad = await ev(() => window.__lbf.renderer.stats().material_status);
-ok('material runner: no status error', bad === '', bad);
-// same-task sync window: identical pose rendered with Original / posterize / Original
-const exact = await ev(async () => {
-  const r = window.__lbf.renderer, c = r.outputCanvas;
-  r.setLook({ grain: 0 }); r.setTempo('Natural');
-  const grab = () => { r.frame(performance.now(), true); const t = document.createElement('canvas'); t.width = 135; t.height = 240; const x = t.getContext('2d', { willReadFrequently: true }); x.drawImage(c, 0, 0, 135, 240); return Array.from(x.getImageData(0, 0, 135, 240).data); };
-  await r.setMaterial('original'); grab();
-  const a0 = grab(); await r.setMaterial('test_posterize'); const a1 = grab(); await r.setMaterial('original'); const a2 = grab();
-  const d = (p, q) => { let s = 0, mx = 0; for (let i = 0; i < p.length; i++) { const e = Math.abs(p[i] - q[i]); s += e; if (e > mx) mx = e; } return { mean: s / p.length, max: mx }; };
-  return { origVsMat: d(a0, a1), origVsOrig: d(a0, a2) };
-});
-ok('material changes the picture; switching back to Original is an exact bypass (0 diff)', exact.origVsMat.mean > 1 && exact.origVsOrig.max === 0, JSON.stringify(exact));
-const e0 = (await stats()).material_executions; await sleep(1500); const e1 = await stats();
-ok('Original: no material pass runs at all', e1.material === 'original' && e1.material_executions === e0, `${e0} -> ${e1.material_executions}`);
-await shot('app-material-original');
-// failure path: missing file + a real compile error -> disabled, original stays, never black
+await ev(() => { const r = window.__lbf.renderer; r.setQuality('low'); r.setTempo('Exp 8'); r.setMaterial('original'); });
+await sleep(800);
+
+// every material compiles in WebGL2 and runs once per unique pose inside the dollhouse frame
+const shots = [];
+for (const m of mats.filter(m => m.id !== 'original')) {
+  const m0 = await stats();
+  const ret = await ev(id => window.__lbf.renderer.setMaterial(id), m.id);
+  await sleep(2500);
+  const m1 = await stats();
+  const ex = m1.material_executions - m0.material_executions, poses = m1.unique_poses - m0.unique_poses, sws = m1.material_switches - m0.material_switches, presented = m1.presented - m0.presented;
+  const url = await ev(() => { const r = window.__lbf.renderer; r.frame(performance.now(), true); return r.outputCanvas.toDataURL('image/png'); });
+  const lum = await pix();
+  writeFileSync(`${MATDIR}/${m.id}.png`, Buffer.from(url.split(',')[1], 'base64')); shots.push({ id: m.id, name: m.name, url });
+  ok(`material ${m.id} (${m.status}): compiles, runs in dollhouse + Exp 8, executions <= unique poses + switches`, ret === m.id && m1.material === m.id && m1.material_status === '' && ex > 0 && ex <= poses + sws && ex <= presented && lum.std > 8, `exec ${ex}, poses ${poses}, switches ${sws}, presented ${presented}, std ${lum.std.toFixed(0)}`);
+}
+const contact = await ev(async list => {
+  const cols = 4, cw = 270, ch = 480 + 24, rows = Math.ceil(list.length / cols), c = document.createElement('canvas'); c.width = cols * cw; c.height = rows * ch;
+  const x = c.getContext('2d'); x.fillStyle = '#111'; x.fillRect(0, 0, c.width, c.height); x.font = '16px sans-serif'; x.fillStyle = '#fff';
+  for (const [i, m] of list.entries()) { const img = new Image(); img.src = m.url; await img.decode(); const gx = (i % cols) * cw, gy = Math.floor(i / cols) * ch; x.drawImage(img, gx, gy + 24, cw, 480); x.fillText(m.id, gx + 6, gy + 17); }
+  return c.toDataURL('image/png');
+}, shots);
+writeFileSync(`${MATDIR}/contact.png`, Buffer.from(contact.split(',')[1], 'base64'));
+ok('contact image of all materials written', shots.length === 11, `${MATDIR}/contact.png`);
+
+// failure paths: missing file, real GLSL compile error, unknown id -> Original, never black
 const fail = await ev(async () => {
   const r = window.__lbf.renderer;
   r.matReg.materials.push({ id: 'e2e_missing', name: 'Missing', status: 'candidate', passes: [{ frag: 'nope.glsl' }] }, { id: 'e2e_bad', name: 'Bad', status: 'candidate', passes: [{ frag: '_e2e_bad.glsl' }] });
@@ -207,15 +214,88 @@ const fail = await ev(async () => {
     const d = x.getImageData(0, 0, 48, 85).data; let s = 0; for (let i = 0; i < d.length; i += 4) s += d[i] + d[i + 1] + d[i + 2];
     out.push({ id, ret, active: r.stats().material, status: r.stats().material_status, disabled: r.listMaterials().find(m => m.id === id)?.disabled, meanLuma: s / (d.length / 4) / 3 });
   }
+  r.matReg.materials.length -= 2;
   return out;
 });
-ok('compile/load failure -> material disabled, Original stays, picture never black', fail.every(f => f.ret === 'original' && f.active === 'original' && f.meanLuma > 20) && fail[0].disabled && fail[1].disabled && fail[1].status.includes('disabled'), JSON.stringify(fail));
+ok('compile/load failure or unknown id -> Original stays, picture never black', fail.every(f => f.ret === 'original' && f.active === 'original' && f.meanLuma > 20) && fail[0].disabled && fail[1].disabled && fail[1].status.includes('disabled'), JSON.stringify(fail.map(f => [f.id, f.ret, f.status.slice(0, 60)])));
+
+// switching back to Original is an exact bypass; the material changes the picture (same pose, grain off)
+const exact = await ev(async () => {
+  const r = window.__lbf.renderer, c = r.outputCanvas;
+  r.setLook({ grain: 0 }); r.setTempo('Natural');
+  const grab = () => { r.frame(performance.now(), true); const t = document.createElement('canvas'); t.width = 135; t.height = 240; const x = t.getContext('2d', { willReadFrequently: true }); x.drawImage(c, 0, 0, 135, 240); return Array.from(x.getImageData(0, 0, 135, 240).data); };
+  await r.setMaterial('original'); grab();
+  const a0 = grab(); await r.setMaterial('graphite'); const a1 = grab(); await r.setMaterial('original'); const a2 = grab();
+  const d = (p, q) => { let s = 0, mx = 0; for (let i = 0; i < p.length; i++) { const e = Math.abs(p[i] - q[i]); s += e; if (e > mx) mx = e; } return { mean: s / p.length, max: mx }; };
+  return { origVsMat: d(a0, a1), origVsOrig: d(a0, a2) };
+});
+ok('Pencil changes the picture; back to Original is an exact bypass (0 diff)', exact.origVsMat.mean > 3 && exact.origVsOrig.max === 0, JSON.stringify(exact));
+const e0 = (await stats()).material_executions; await sleep(1500); const e1 = await stats();
+ok('Original: no material pass runs at all', e1.material === 'original' && e1.material_executions === e0, `${e0} -> ${e1.material_executions}`);
+
+// photo with Anime: filtered inside the aperture, frame art outside it untouched
+const ph = await ev(async () => {
+  const r = window.__lbf.renderer, fx = r.fx.frames.find(f => f.id === 'dollhouse'), a = fx.aperture, vw = fx.neutral.u1 - fx.neutral.u0, vh = 1 / 1.04;
+  const gi = r.Look.idx('grain'), g0 = r.lookValues[gi];
+  r.setLook({ grain: 0 }); r.setTempo('Natural');
+  const px = async blob => { const bmp = await createImageBitmap(blob), c = document.createElement('canvas'); c.width = bmp.width; c.height = bmp.height; const x = c.getContext('2d', { willReadFrequently: true }); x.drawImage(bmp, 0, 0); return { w: bmp.width, h: bmp.height, d: x.getImageData(0, 0, bmp.width, bmp.height).data }; };
+  await r.setMaterial('original'); const A = await px(await r.photo());
+  await r.setMaterial('anime_cel'); const B = await px(await r.photo());
+  const ax = 0.5 + (a.cx - (fx.neutral.u0 + fx.neutral.u1) / 2) / vw, ay = 1 - (0.5 + (a.cy - 0.5) / vh), rx = a.rx / vw, ry = a.ry / vh;
+  let inS = 0, inN = 0, outS = 0, outN = 0;
+  for (let y = 0; y < A.h; y += 2) for (let x = 0; x < A.w; x += 2) {
+    const e = ((x / A.w - ax) / (rx * 1.2)) ** 2 + ((y / A.h - ay) / (ry * 1.2)) ** 2, i = (y * A.w + x) * 4;
+    const diff = (Math.abs(A.d[i] - B.d[i]) + Math.abs(A.d[i + 1] - B.d[i + 1]) + Math.abs(A.d[i + 2] - B.d[i + 2])) / 3;
+    if (e < 0.7) { inS += diff; inN++; } else if (e > 1) { outS += diff; outN++; }
+  }
+  r.setLook({ grain: g0 }); await r.setMaterial('original');
+  return { inside: inS / inN, outside: outS / outN, outsidePx: outN, w: A.w, h: A.h };
+});
+ok('photo with Anime: filtered inside the aperture, frame art outside it unchanged', ph.inside > 4 && ph.outside < 1.5 && ph.outsidePx > 100, JSON.stringify(ph));
+await ev(() => window.__lbf.renderer.setTempo('Natural'));
+// the same through the UI: Anime on -> Photo button -> saved to the gallery
+await ev(() => window.__lbf.renderer.setMaterial('anime_cel')); await sleep(500);
+const nBefore = (await list()).length;
+await page.click('#b-photo'); await until(async () => (await list()).length > nBefore);
+ok('Photo button with Anime on saves to the gallery', (await list()).length === nBefore + 1);
+
+// 3 s recording with Pencil on
+await ev(() => window.__lbf.renderer.setMaterial('graphite')); await sleep(800);
+const nV = (await list()).length;
+await page.click('#b-rec'); await sleep(3100); await page.click('#b-rec');
+await until(async () => (await list()).length > nV);
+const pv = await ev(async () => {
+  const items = (await window.__lbf.store.list()).filter(i => i.kind === 'video'), it = items[items.length - 1], rec = await window.__lbf.store.get(it.id);
+  const txt = new TextDecoder('latin1').decode(new Uint8Array(await rec.blob.arrayBuffer()));
+  return { size: rec.blob.size, durMs: it.durMs, video: /V_VP[89]|V_MPEG4|avc1/.test(txt), audio: /A_OPUS|mp4a|A_VORBIS/.test(txt), material: window.__lbf.renderer.stats().material };
+});
+ok('3 s recording with Pencil on has video + audio', pv.video && pv.audio && pv.size > 10000 && pv.durMs >= 2900 && pv.durMs <= 4500 && pv.material === 'graphite', JSON.stringify(pv));
+await ev(() => window.__lbf.renderer.setMaterial('original'));
+
+// ?lab=1 shows candidates (labelled), without it they stay hidden; a persisted hidden candidate falls back to Original
+const lab = await ctx.newPage();
+await lab.goto(URL0 + '&lab=1'); await lab.waitForFunction(() => window.__lbf?.renderer?.listMaterials().length === 12, null, { timeout: 30000 });
+await lab.click('#b-gear'); await lab.click('#tabs >> text=Scene');
+const labBtns = await lab.locator('#panel .btn').allTextContents();
+ok('?lab=1: 7 candidates appear labelled "(lab)" next to the 4 ship materials', labBtns.filter(t => t.includes('(lab)')).length === 7 && labBtns.some(t => t.includes('Claymation (lab)')) && labBtns.some(t => t.replace('✓ ', '') === 'Pencil'), labBtns.join(' | '));
+await lab.click('#panel >> text=Claymation (lab)');
+const labOn = await until(async () => (await lab.evaluate(() => window.__lbf.renderer.stats().material)) === 'clay', 20000);
+ok('?lab=1: a candidate (Claymation) can be selected and runs', labOn);
+await lab.close();
+await page.reload(); await boot();
+ok('without ?lab=1 a persisted candidate id falls back to Original', (await stats()).material === 'original' && (await ev(() => window.__lbf.renderer.stats().material_status)) === '');
+await page.click('#b-gear'); await page.click('#tabs >> text=Scene');
+ok('no "(lab)" items in the normal settings list', (await page.locator('#panel .btn >> text=(lab)').count()) === 0);
+await page.click('#sheet-close');
+await ev(() => { const p = JSON.parse(localStorage.getItem('lbf.prefs')); p.material = 'graphite'; localStorage.setItem('lbf.prefs', JSON.stringify(p)); });
+await page.reload(); await boot(); await until(async () => (await stats()).material === 'graphite');
+ok('a persisted ship material (Pencil) is restored after reload', (await stats()).material === 'graphite');
 
 // 9. service worker offline ------------------------------------------------------------------------------------------------
 const swInfo = await ev(async () => { await navigator.serviceWorker.ready; const keys = await caches.keys(); const c = await caches.open(keys[0]); return { ctrl: !!navigator.serviceWorker.controller, keys, n: (await c.keys()).length, version: window.__lbf.swVersion() }; });
 ok('service worker registered, stamped, precache populated', swInfo.ctrl && swInfo.keys.length === 1 && /^lbf-[0-9a-f]{12}$/.test(swInfo.keys[0]) && swInfo.n > 40, JSON.stringify(swInfo));
 const needed = await ev(async () => { const keys = await caches.keys(), c = await caches.open(keys[0]), have = (await c.keys()).map(r => new URL(r.url).pathname.replace('/little-boyfriend/app/', '')); return have; });
-const mustHave = ['index.html', 'app.mjs', 'app.css', 'render.mjs', 'tempo.mjs', 'depth.mjs', 'effects.v1.json', 'gen/shaders.mjs', 'frames/dollhouse/frame.webp', 'gallery.css', 'store.mjs', 'gallery.mjs', 'universe/index.html', 'materials/materials.json', 'materials/test_posterize.glsl', 'manifest.webmanifest'];
+const mustHave = ['index.html', 'app.mjs', 'app.css', 'render.mjs', 'tempo.mjs', 'depth.mjs', 'effects.v1.json', 'gen/shaders.mjs', 'frames/dollhouse/frame.webp', 'gallery.css', 'store.mjs', 'gallery.mjs', 'universe/index.html', 'materials/materials.json', 'materials/common.glsl', 'materials/anime_cel.glsl', 'materials/graphite.glsl', 'materials/textures/hatch_a.png', 'materials/textures/paper_tooth.png', 'manifest.webmanifest'];
 ok('precache covers everything the app loads', mustHave.every(f => needed.includes(f)) && !needed.some(f => f.startsWith('dev/')), mustHave.filter(f => !needed.includes(f)).join(',') || 'complete, no dev/');
 await page.reload(); await boot();   // now controlled by the SW
 await ctx.setOffline(true);
@@ -224,11 +304,13 @@ await page.reload();
 await boot();
 await sleep(1200);
 const off2 = await ev(async () => ({ ctrl: !!navigator.serviceWorker.controller, online: navigator.onLine, gal: (await window.__lbf.store.list()).length, reveal: window.__lbf.renderer.stats().reveal }));
-ok('offline reload boots from the SW cache: camera live, renderer running, gallery readable', off2.ctrl && !off2.online && off2.gal === 2 && (await pix()).std > 12, JSON.stringify(off2));
+ok('offline reload boots from the SW cache: camera live, renderer running, gallery readable', off2.ctrl && !off2.online && off2.gal === 4 && (await pix()).std > 12, JSON.stringify(off2));
+await until(async () => (await stats()).material === 'graphite');
+ok('offline: Pencil material (shaders + textures from the precache) restored and running', (await stats()).material === 'graphite' && (await stats()).material_status === '' && (await pix()).std > 8, JSON.stringify(await stats()).slice(0, 200));
 await page.click('#b-gal'); await page.click('.lbfg-opt >> text=Memory Universe');
 const uf2 = page.frames().find(f => f.url().includes('/universe/')) || (await page.waitForEvent('framenavigated').then(() => page.frames().find(f => f.url().includes('/universe/'))));
 await uf2.waitForSelector('.mu-panel', { timeout: 20000 });
-ok('offline: Memory Universe (universe/**) loads from cache', (await uf2.locator('.mu-panel').count()) === 2);
+ok('offline: Memory Universe (universe/**) loads from cache', (await uf2.locator('.mu-panel').count()) === 4);
 await page.keyboard.press('Escape'); await sleep(300);
 ok('offline: no console errors', errs.length === 0, errs.join(' | '));
 await ctx.setOffline(false);

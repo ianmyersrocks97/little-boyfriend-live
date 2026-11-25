@@ -274,7 +274,7 @@ const TAB = {
     p.append(btn(`Light strip: ${stripMode.toLowerCase()} (tap to change)`, () => { cycleStrip(); redo(); }));
     p.append(row(btn('Replay reveal', () => renderer?.reveal()), btn('Recenter', () => mot.recenter()),
       ...['high', 'balanced', 'low'].map(q => btn((quality === q ? '✓ ' : '') + q, () => { quality = q; setPref('quality', q); renderer?.setQuality(q); redo(); }))));
-    const mats = renderer?.listMaterials?.().filter(m => m.status === 'ship') || [];
+    const mats = shownMaterials();
     if (mats.length > 1) p.append(note('Material (camera picture only):'), row(...mats.map(m => btn((material === m.id ? '✓ ' : '') + m.name, () => { material = m.id; setPref('material', m.id); renderer.setMaterial(m.id); redo(); }))));
     p.append(note('Surround models (Small/Large on-device inpainting) are Android-only; the web app uses the procedural/photo surround.'));
   },
@@ -309,6 +309,9 @@ const TAB = {
   },
 };
 function setVoiceMode(speech, redo) { voiceSpeech = speech; voiceVal = speech ? VoiceMath.SEMI_DEFAULT : VoiceMath.OCT_DEFAULT; setPref('voiceSpeech', speech); setPref('voiceVal', voiceVal); voice?.setParams({ speech, value: voiceVal }); redo(); }
+// Material list: ship ones always; candidates only with ?lab=1 (labelled). Unknown / hidden id -> Original.
+const LAB = Q.has('lab');
+const shownMaterials = () => (renderer?.listMaterials?.() || []).filter(m => (m.status === 'ship' || (LAB && m.status === 'candidate')) && !m.disabled).map(m => ({ ...m, name: m.status === 'ship' ? m.name : m.name + ' (lab)' }));
 let quality = pref('quality', 'high'), material = pref('material', 'original');
 TABS.forEach(t => $('tabs').append(btn(t, () => showTab(t))));
 $('sheet-close').onclick = () => setSheet(false);
@@ -373,6 +376,7 @@ async function boot() {
   catch (e) { showMsg('Renderer failed to start: ' + (e.message || e), false); console.error(e); initSW(); return; }
   if (TEST) window.__lbf.store = store;
   applyScene(); renderer.setQuality(quality); pushLook();
+  if (!shownMaterials().some(m => m.id === material)) material = 'original';
   if (material !== 'original') renderer.setMaterial(material);
   // DeviceOrientation: alpha grows when turning LEFT, beta grows when the rear camera aims UP; the renderer wants yaw + = aimed right, pitch + = aimed up (native SIGN_X=1/SIGN_Y=-1 live inside the renderer)
   mot.onPose(p => renderer.setPose({ yaw: -p.yaw, pitch: p.pitch, roll: p.roll }));
