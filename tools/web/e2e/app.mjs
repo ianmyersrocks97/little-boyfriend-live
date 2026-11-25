@@ -233,6 +233,22 @@ ok('Pencil changes the picture; back to Original is an exact bypass (0 diff)', e
 const e0 = (await stats()).material_executions; await sleep(1500); const e1 = await stats();
 ok('Original: no material pass runs at all', e1.material === 'original' && e1.material_executions === e0, `${e0} -> ${e1.material_executions}`);
 
+// Pencil (4 passes, alpha feature layer in pass 3): the final material texture and the picture inside the aperture are fully opaque
+const op = await ev(async () => {
+  const r = window.__lbf.renderer, gl = r.gl;
+  r.setTempo('Natural'); await r.setMaterial('graphite'); r.frame(performance.now(), true);
+  const m = r.matActive, last = m.passes[m.passes.length - 1].target, mid = m.passes[2].target;
+  const readA = t => { const w = t.w, h = t.h, b = new Uint8Array(w * h * 4); gl.bindFramebuffer(gl.FRAMEBUFFER, t.fbo); gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, b); let mn = 255, mx = 0; for (let i = 3; i < b.length; i += 4) { if (b[i] < mn) mn = b[i]; if (b[i] > mx) mx = b[i]; } return [mn, mx]; };
+  const lastA = readA(last), midA = readA(mid);
+  // composited output: canvas alpha (alpha:false context) and a pixel check that nothing in the aperture shows the clear colour / frame background
+  const c = r.outputCanvas, t = document.createElement('canvas'); t.width = 120; t.height = 213; const x = t.getContext('2d', { willReadFrequently: true }); x.fillStyle = '#ff00ff'; x.fillRect(0, 0, 120, 213); x.drawImage(c, 0, 0, 120, 213);
+  const d = x.getImageData(36, 70, 48, 80).data; let magenta = 0; for (let i = 0; i < d.length; i += 4) if (d[i] > 200 && d[i + 1] < 60 && d[i + 2] > 200) magenta++;
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+  return { passes: m.passes.length, finalAlpha: lastA, pass3Alpha: midA, seeThroughPx: magenta, aperturePx: d.length / 4 };
+});
+ok('Pencil has 4 passes; its alpha feature layer is real (pass 3) but the final texture and the aperture are fully opaque', op.passes === 4 && op.finalAlpha[0] === 255 && op.pass3Alpha[1] > op.pass3Alpha[0] && op.seeThroughPx === 0, JSON.stringify(op));
+await ev(() => window.__lbf.renderer.setMaterial('original'));
+
 // photo with Anime: filtered inside the aperture, frame art outside it untouched
 const ph = await ev(async () => {
   const r = window.__lbf.renderer, fx = r.fx.frames.find(f => f.id === 'dollhouse'), a = fx.aperture, vw = fx.neutral.u1 - fx.neutral.u0, vh = 1 / 1.04;

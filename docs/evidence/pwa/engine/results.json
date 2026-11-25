@@ -1,5 +1,5 @@
 {
- "date": "2026-11-25T00:09:59.197Z",
+ "date": "2026-11-25T00:49:45.772Z",
  "results": [
   {
    "name": "check_parity passes",
@@ -24,7 +24,7 @@
   {
    "name": "dollhouse: renders non-blank",
    "ok": true,
-   "detail": "std=52.5 mean=101.5 colours=518 (frosted mean=114.9 std=44.5) png=431003B vs frosted 379126B"
+   "detail": "std=52.5 mean=101.4 colours=514 (frosted mean=114.9 std=44.5) png=431209B vs frosted 379182B"
   },
   {
    "name": "birdhouse: reveal animation runs (state scanning->revealing->focused, image converges)",
@@ -34,32 +34,32 @@
   {
    "name": "birdhouse: renders non-blank",
    "ok": true,
-   "detail": "std=55.5 mean=92.5 colours=504 (frosted mean=105.9 std=53.2) png=522872B vs frosted 496264B"
+   "detail": "std=55.4 mean=92.5 colours=516 (frosted mean=105.9 std=53.2) png=523859B vs frosted 496184B"
   },
   {
    "name": "mason_jar: reveal animation runs (state scanning->revealing->focused, image converges)",
    "ok": true,
-   "detail": "meanAbsDiffToFinal early=57.2 400ms=15.3 1200ms=0.00 samples=111 final=focused"
+   "detail": "meanAbsDiffToFinal early=57.2 400ms=16.4 1200ms=0.00 samples=110 final=focused"
   },
   {
    "name": "mason_jar: renders non-blank",
    "ok": true,
-   "detail": "std=53.9 mean=110.1 colours=717 (frosted mean=124.1 std=40.7) png=495913B vs frosted 433430B"
+   "detail": "std=53.8 mean=110.1 colours=720 (frosted mean=124.1 std=40.8) png=496179B vs frosted 433476B"
   },
   {
    "name": "cardboard_box: reveal animation runs (state scanning->revealing->focused, image converges)",
    "ok": true,
-   "detail": "meanAbsDiffToFinal early=44.5 400ms=13.0 1200ms=0.00 samples=111 final=focused"
+   "detail": "meanAbsDiffToFinal early=44.5 400ms=13.8 1200ms=0.00 samples=104 final=focused"
   },
   {
    "name": "cardboard_box: renders non-blank",
    "ok": true,
-   "detail": "std=46.9 mean=106.7 colours=527 (frosted mean=121.5 std=34.9) png=457350B vs frosted 421609B"
+   "detail": "std=46.7 mean=106.5 colours=536 (frosted mean=121.5 std=34.9) png=458112B vs frosted 421827B"
   },
   {
    "name": "frame renders differ between frame ids",
    "ok": true,
-   "detail": "{\"dollhouse\":431003,\"birdhouse\":522872,\"mason_jar\":495913,\"cardboard_box\":457350}"
+   "detail": "{\"dollhouse\":431209,\"birdhouse\":523859,\"mason_jar\":496179,\"cardboard_box\":458112}"
   },
   {
    "name": "dollhouse: reveal filmstrip saved, ends focused",
@@ -89,7 +89,7 @@
   {
    "name": "webgl context loss + restore: renderer rebuilds, frame reloads, output non-blank",
    "ok": true,
-   "detail": "lost=1 reveal=focused std=54.8 colours=344"
+   "detail": "lost=1 reveal=focused std=54.9 colours=336"
   },
   {
    "name": "material colour: index 1 recolours the dollhouse plastic (pink -> teal), index 0 restores the original, index wraps",
@@ -99,7 +99,7 @@
   {
    "name": "Extreme 8 Live: ~8 unique frames/s",
    "ok": true,
-   "detail": "83 unique over 10.8 s = 7.60/s; normal steps dt=0.124 dsrc=0.125"
+   "detail": "83 unique over 10.8 s = 7.58/s; normal steps dt=0.126 dsrc=0.126"
   },
   {
    "name": "Extreme 8 Live: anticipation hold (frozen >= 280 ms gap in unique frames)",
@@ -109,22 +109,22 @@
   {
    "name": "Extreme 8 Live: 1.5x catch-up after the hold (source time advances faster than wall time)",
    "ok": true,
-   "detail": "catch-up steps: dt=0.133 dsrc=0.200 x1.50 | dt=0.133 dsrc=0.200 x1.50 | dt=0.133 dsrc=0.200 x1.50 | dt=0.133 dsrc=0.200 x1.50 | dt=0.133 dsrc=0.200 x1.50 | dt=0.133 dsrc=0.200 x1.50"
+   "detail": "catch-up steps: dt=0.133 dsrc=0.200 x1.50 | dt=0.100 dsrc=0.167 x1.67 | dt=0.133 dsrc=0.200 x1.50 | dt=0.133 dsrc=0.200 x1.50 | dt=0.100 dsrc=0.167 x1.67 | dt=0.133 dsrc=0.200 x1.50"
   },
   {
    "name": "photo(): decodable JPEG, 9:16 window",
    "ok": true,
-   "detail": "{\"type\":\"image/jpeg\",\"size\":109115,\"head\":[255,216,255],\"tail\":[255,217],\"w\":540,\"h\":960}"
+   "detail": "{\"type\":\"image/jpeg\",\"size\":109305,\"head\":[255,216,255],\"tail\":[255,217],\"w\":540,\"h\":960}"
   },
   {
    "name": "fake camera <video> drives the renderer (rVFC upload)",
    "ok": true,
-   "detail": "{\"video\":\"1280x720\",\"fps\":22.1,\"uniqueFps\":4.3}"
+   "detail": "{\"video\":\"1280x720\",\"fps\":19.5,\"uniqueFps\":4.5}"
   },
   {
    "name": "every setter runs without throwing",
    "ok": true,
-   "detail": "{\"fps\":15.737188944624762,\"uniqueFps\":4.917871545195238,\"ms\":0.3599999666213989,\"quality\":\"low\",\"w\":360,\"h\":640,\"held\":4.917871545195238,\"misses\":18,\"reveal\":\"focused\",\"tempo\":null,\"material\":\"original\",\"material_executions\":0,\"material_switches\":0,\"unique_poses\":24,\"presented\":103,\"material_status\":\"\"}"
+   "detail": "{\"fps\":11.64248611857424,\"uniqueFps\":2.6867275658248246,\"ms\":0.3599999666213989,\"quality\":\"low\",\"w\":360,\"h\":640,\"held\":3.582303421099766,\"misses\":14,\"reveal\":\"revealing\",\"tempo\":null,\"material\":\"original\",\"material_executions\":0,\"material_switches\":0,\"unique_poses\":21,\"presented\":91,\"material_status\":\"\"}"
   },
   {
    "name": "web render == hand-wired native-shader reference (mean abs diff < 1.5/255, <2% of pixels off by >4)",

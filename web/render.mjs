@@ -351,7 +351,8 @@ class Renderer {
     this.matExec++;
     m.passes.forEach((ps, i) => {
       if (!ps.target) ps.target = makeTarget(gl, Math.max(1, Math.round(w * ps.scale)), Math.max(1, Math.round(h * ps.scale)));
-      const t = ps.target, P = ps.prog;
+      const t = ps.target, P = ps.prog, last = i === m.passes.length - 1;
+      if (last) { gl.bindFramebuffer(gl.FRAMEBUFFER, t.fbo); gl.clearColor(0, 0, 0, 1); gl.clear(gl.COLOR_BUFFER_BIT); gl.colorMask(true, true, true, false); }   // final texture is forced opaque: an alpha feature layer must never leak into miniature/glass
       this.#pass(P, t, t.w, t.h, () => {
         this.#bind(P, 'uSrc', 0, src);
         for (let j = 0; j < 4; j++) this.#bind(P, 'uPass' + j, 1 + j, j < i ? m.passes[j].target.tex : this.dummy);
@@ -359,6 +360,7 @@ class Renderer {
         gl.uniform2f(P.u('uTexel'), 1 / w, 1 / h); gl.uniform2f(P.u('uSize'), t.w, t.h);
         gl.uniform1f(P.u('uRef'), Math.min(t.w, t.h) / 1080); gl.uniform1f(P.u('uSeed'), seed);
       });
+      if (last) gl.colorMask(true, true, true, true);
     });
     gl.activeTexture(gl.TEXTURE0);
     return m.passes[m.passes.length - 1].target.tex;

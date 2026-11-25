@@ -231,7 +231,7 @@ async function main() {
 
   // 6) Material Worlds library == the pinned lab commit, byte for byte (web/materials/SOURCE.txt names it)
   {
-    const COMMIT = 'd091139', DIR = 'app/src/main/assets/shaders/material/', md2 = [];
+    const COMMIT = '592759f', DIR = 'app/src/main/assets/shaders/material/', md2 = [];
     const files = execFileSync('git', ['ls-tree', '-r', '--name-only', COMMIT, DIR], {cwd: root, encoding: 'utf8'}).split('\n').filter(Boolean);
     for (const f of files) {
       const rel = f.slice(DIR.length), w = `${root}/web/materials/${rel}`;

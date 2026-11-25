@@ -1,2 +1,2 @@
-Source: branch w/materials-lab @ d091139
+Source: branch w/materials-lab @ 592759f (tuned)
 Path:   app/src/main/assets/shaders/material/ (copied byte-identical; check: node tools/web/check_parity.mjs)
