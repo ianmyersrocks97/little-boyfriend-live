@@ -69,7 +69,7 @@ class CoachFrameAdapter(ctx: Context) : FrameLayout(ctx) {
     stripBtn.label = when (strip) { StripMode.COACH -> "Strip"; StripMode.TINTED -> "Strip tint"; StripMode.OFF -> "Strip off" }
     stripBtn.contentDescription = "Light strip: " + when (strip) {
       StripMode.COACH -> "on"; StripMode.TINTED -> "matches frame colour"; StripMode.OFF -> "off"
-    } + ", tap to change"
+    } + ", tap to change, long-press for looks"
     colorBtn.invalidate(); stripBtn.invalidate()
   }
 

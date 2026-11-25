@@ -24,6 +24,7 @@ class MaterialRenderer(private val assets: AssetManager) {
 
   private var material: Material? = null
   private var passes: List<Pass> = emptyList()
+  private var mix: Pass? = null // built-in strength pass for materials whose last shader has no uAmt
   private var texIds = IntArray(0)
   private var srcW = 0; private var srcH = 0
   private val quad = ByteBuffer.allocateDirect(8 * 4).order(ByteOrder.nativeOrder()).asFloatBuffer().apply { put(floatArrayOf(-1f, -1f, 1f, -1f, -1f, 1f, 1f, 1f)).position(0) }
@@ -41,22 +42,24 @@ class MaterialRenderer(private val assets: AssetManager) {
       val ps = ArrayList<Pass>()
       for (p in m.passes) ps.add(Pass(program(MaterialShaderSource.fragment(common, text("$dir/${p.frag}"), highp), p.frag), p.scale))
       passes = ps
+      mix = Pass(program(MaterialShaderSource.fragment("", MaterialAmt.MIX_FRAG, highp), "mix"), ps.last().scale)
       texIds = IntArray(m.textures.size) { texture("$dir/${m.textures[it]}") }
       material = m
     } catch (e: Exception) { unload(); throw if (e is MaterialException) e else MaterialException("${m.id}: ${e.message}") }
   }
 
   fun unload() {
-    for (p in passes) { glDeleteProgram(p.prog); freeTarget(p) }
+    for (p in passes + listOfNotNull(mix)) { glDeleteProgram(p.prog); freeTarget(p) }
+    mix = null
     if (texIds.isNotEmpty()) glDeleteTextures(texIds.size, texIds, 0)
     passes = emptyList(); texIds = IntArray(0); material = null
   }
 
   /** GL context or output size changed: old objects are gone / wrong size; recompile happens via the next [load]. */
-  fun contextLost() { passes = emptyList(); texIds = IntArray(0); material = null }
+  fun contextLost() { mix = null; passes = emptyList(); texIds = IntArray(0); material = null }
 
   /** Run the chain on the held pose [src] (w x h); returns the final pass texture (the held material texture). */
-  fun render(src: Int, w: Int, h: Int, seed: Float): Int {
+  fun render(src: Int, w: Int, h: Int, seed: Float, amt: Float = MaterialAmt.DEFAULT): Int {
     val m = material ?: throw MaterialException("no material loaded")
     srcW = w; srcH = h
     glDisable(GL_BLEND) // pass outputs are plain RGBA8 (alpha may carry a feature layer): never blend / premultiply
@@ -76,14 +79,32 @@ class MaterialRenderer(private val assets: AssetManager) {
       glUniform2f(p.u("uSize"), p.w.toFloat(), p.h.toFloat())
       glUniform1f(p.u("uRef"), minOf(p.w, p.h) / 1080f)
       glUniform1f(p.u("uSeed"), seed)
+      glUniform1f(p.u("uAmt"), amt) // no-op (loc -1) unless the shader handles strength itself
       glDrawArrays(GL_TRIANGLE_STRIP, 0, 4)
       glDisableVertexAttribArray(aPos)
+    }
+    val last = passes.last()
+    var out = last.tex
+    val x = mix
+    if (x != null && MaterialAmt.needsGenericPass(amt, last.u("uAmt") >= 0)) {
+      ensureTarget(x, last.w, last.h)
+      glBindFramebuffer(GL_FRAMEBUFFER, x.fbo)
+      glViewport(0, 0, x.w, x.h)
+      glUseProgram(x.prog)
+      val aPos = glGetAttribLocation(x.prog, "aPos")
+      glVertexAttribPointer(aPos, 2, GL_FLOAT, false, 0, quad)
+      glEnableVertexAttribArray(aPos)
+      bind(x, "uSrc", 0, src); bind(x, "uMat", 1, last.tex)
+      glUniform1f(x.u("uAmt"), amt)
+      glDrawArrays(GL_TRIANGLE_STRIP, 0, 4)
+      glDisableVertexAttribArray(aPos)
+      out = x.tex
     }
     glActiveTexture(GL_TEXTURE0)
     glBindFramebuffer(GL_FRAMEBUFFER, 0)
     val e = glGetError()
     if (e != GL_NO_ERROR) throw MaterialException("${m.id}: GL error 0x${Integer.toHexString(e)}")
-    return passes.last().tex
+    return out
   }
 
   private fun bind(p: Pass, name: String, unit: Int, tex: Int) {

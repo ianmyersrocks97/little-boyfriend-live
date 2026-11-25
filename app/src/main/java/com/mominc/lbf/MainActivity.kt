@@ -437,6 +437,7 @@ class MainActivity : Activity(), ConnectChecker {
     frameUi.colorBtn.setOnClickListener { frameIdx = FramePalette.next(frameIdx); prefs.edit().putInt("frameIdx", frameIdx).apply(); applyFrame() }
     frameUi.colorBtn.setOnLongClickListener { showFramePicker(); true }
     // Color: cycles the current photo frame's material colour (saved per frame); classic surround (no photo frame) keeps the old strip cycle.
+    frameUi.stripBtn.setOnLongClickListener { chooseMaterial(); true }
     frameUi.stripBtn.setOnClickListener {
       val id = sceneStyle.frameId
       if (id == null) cycleStrip()
@@ -524,18 +525,51 @@ class MainActivity : Activity(), ConnectChecker {
       (if (debug) MaterialRegistry.parse(assetText("shaders/material_test/materials.json"), "shaders/material_test") else MaterialRegistry.EMPTY)
     filter.materialRegistry = reg; filter.materialDebug = debug
     filter.materialId = reg.resolve(prefs.getString("materialId", null), debug).id // old prefs / unknown id -> original
+    filter.materialAmt = MaterialAmt.clamp(prefs.getFloat(MaterialAmt.prefKey(filter.materialId), MaterialAmt.DEFAULT))
   }
 
   private fun materialName(id: String) = filter.materialRegistry.resolve(id, filter.materialDebug).name
 
+  private fun setMaterial(id: String) {
+    filter.materialAmt = MaterialAmt.clamp(prefs.getFloat(MaterialAmt.prefKey(id), MaterialAmt.DEFAULT))
+    filter.materialId = id; prefs.edit().putString("materialId", id).apply()
+  }
+
+  /** Look picker (rail Color long-press, Scene tab): pick a look, then tune its strength 0..2 (1 = tuned). Back / outside tap closes. */
   private fun chooseMaterial() {
-    val list = filter.materialRegistry.selectable(filter.materialDebug)
-    val cur = list.indexOfFirst { it.id == filter.materialId }.coerceAtLeast(0)
-    AlertDialog.Builder(this).setTitle("Material")
-      .setSingleChoiceItems(list.map { it.name }.toTypedArray(), cur) { d, i ->
-        filter.materialId = list[i].id; prefs.edit().putString("materialId", list[i].id).apply()
-        d.dismiss(); if (currentTab == "Scene") showTab("Scene")
-      }.setNegativeButton("Cancel", null).show()
+    val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(0xF0000000.toInt()); setPadding(16, 8, 16, 8) }
+    val dlg = android.app.Dialog(this, android.R.style.Theme_Translucent_NoTitleBar).apply {
+      setContentView(ScrollView(this@MainActivity).apply { addView(box) })
+      setCanceledOnTouchOutside(true)
+      setOnDismissListener { if (currentTab == "Scene" && sheet.visibility == View.VISIBLE) showTab("Scene") }
+      window?.apply { setGravity(Gravity.BOTTOM); clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND); setLayout(MATCH_PARENT, WRAP_CONTENT) }
+    }
+    fun fill() {
+      box.removeAllViews()
+      val list = filter.materialRegistry.selectable(filter.materialDebug)
+      val cur = list.firstOrNull { it.id == filter.materialId }?.id ?: MaterialRegistry.ORIGINAL
+      val grid = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+      list.chunked(3).forEach { r ->
+        val line = row()
+        r.forEach { m -> line.addView(btn(if (m.id == cur) "● ${m.name}" else m.name) { setMaterial(m.id); fill() }, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f)) }
+        repeat(3 - r.size) { line.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f)) }
+        grid.addView(line)
+      }
+      box.addView(ScrollView(this).apply { addView(grid) }, LinearLayout.LayoutParams(MATCH_PARENT, (resources.displayMetrics.heightPixels * 0.34).toInt()))
+      if (cur != MaterialRegistry.ORIGINAL) {
+        box.addView(slider("Strength (1.00 = tuned)", 0f, 2f, filter.materialAmt) { a ->
+          filter.materialAmt = MaterialAmt.clamp(a); prefs.edit().putFloat(MaterialAmt.prefKey(cur), filter.materialAmt).apply()
+        })
+        val ends = row()
+        ends.addView(label("Subtle"), LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+        ends.addView(label("Tuned").apply { gravity = Gravity.CENTER }, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+        ends.addView(label("Extreme").apply { gravity = Gravity.END }, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+        box.addView(ends)
+        box.addView(btn("Reset strength to 1.00") { filter.materialAmt = MaterialAmt.DEFAULT; prefs.edit().remove(MaterialAmt.prefKey(cur)).apply(); fill() })
+      }
+      box.addView(btn("✕ Close") { dlg.dismiss() })
+    }
+    fill(); dlg.show()
   }
 
   private fun cycleStrip() { stripMode = FramePalette.nextStrip(stripMode); prefs.edit().putString("stripMode", stripMode.name).apply(); applyFrame() }
@@ -546,7 +580,7 @@ class MainActivity : Activity(), ConnectChecker {
     val i = matIdx(id)
     frameUi.stripBtn.label = "Color"
     frameUi.stripBtn.stripColor = if (i == 0) 0xFFF4E8DD.toInt() else MaterialColor.PALETTES.getValue(id)[i] or (0xFF shl 24)
-    frameUi.stripBtn.contentDescription = "Material color: ${MaterialColor.label(id, i)}, tap for next"
+    frameUi.stripBtn.contentDescription = "Material color: ${MaterialColor.label(id, i)}, tap for next, long-press for looks"
     frameUi.stripBtn.invalidate()
   }
 
@@ -713,9 +747,9 @@ class MainActivity : Activity(), ConnectChecker {
           }
           if (sceneModel == SceneModel.LARGE) panel.addView(label("Large is download-only in 0.5.0: the SD 1.5 pipeline is not wired yet, so it uses Procedural."))
         }
-        panel.addView(btn("Material: ${materialName(filter.materialId)}  (tap to change)") { chooseMaterial() })
+        panel.addView(btn("Material: ${materialName(filter.materialId)}  (tap for looks + strength)") { chooseMaterial() })
         if (filter.materialStatus.isNotEmpty()) panel.addView(label(filter.materialStatus))
-        panel.addView(btn("Light strip: ${stripMode.name.lowercase()}  (tap to change)") { cycleStrip(); showTab("Scene") })
+        panel.addView(btn("Light strip: ${stripMode.name.lowercase()}  (tap for looks + strength)") { cycleStrip(); showTab("Scene") })
         if (sceneStyle.frameId != null) panel.addView(btn("Material color: reset to original") { val id = sceneStyle.frameId!!; prefs.edit().putInt(MaterialColor.prefKey(id), 0).apply(); vf.setMaterial(id, 0); applyFrame() })
         val sr = row()
         SceneStyle.PICKER.forEach { st ->

@@ -46,6 +46,9 @@ class MiniatureFilter : BaseFilterRender() {
   /** Registry + asset dir, set once by the activity before the first draw. */
   @Volatile var materialRegistry = MaterialRegistry.EMPTY
   @Volatile var materialDebug = false
+  /** Look strength 0..2 (1 = tuned). A change re-renders the held pose exactly like a material switch (no pose, no counters). */
+  @Volatile var materialAmt = MaterialAmt.DEFAULT
+  private var appliedAmt = MaterialAmt.DEFAULT
   /** Id actually rendering (differs from [materialId] while a failed material has fallen back to Original). GL-thread write. */
   @Volatile var materialActive = MaterialRegistry.ORIGINAL
     private set
@@ -210,6 +213,7 @@ class MiniatureFilter : BaseFilterRender() {
 
   /** Apply a requested material id on the GL thread: compile once, fall back to Original on any failure (never black). */
   private fun syncMaterial() {
+    if (materialAmt != appliedAmt) { appliedAmt = materialAmt; switchPending = true; needsRender = true }
     val want = materialId
     if (want == appliedId) return
     appliedId = want
@@ -228,7 +232,7 @@ class MiniatureFilter : BaseFilterRender() {
   private fun runMaterial(src: Int): Int {
     val r = renderer ?: return src
     val id = materialActive
-    return try { r.render(src, width, height, ((frameId * 0.6180339887) % 1.0).toFloat()) }
+    return try { r.render(src, width, height, ((frameId * 0.6180339887) % 1.0).toFloat(), appliedAmt) }
     catch (e: Exception) { failMaterial(materialRegistry.resolve(id, materialDebug), e); src }
   }
 

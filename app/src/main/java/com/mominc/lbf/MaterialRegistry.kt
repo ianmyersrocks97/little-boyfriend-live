@@ -70,6 +70,17 @@ class MaterialRegistry(val materials: List<Material>) {
 }
 
 /** Fragment source assembly: `precision line + common.glsl + pass.glsl` (no #include), plus the shared full-screen vertex shader. */
+/** Look strength: 0..2, 1.0 = the tuned look. Pure so it is unit-tested. */
+object MaterialAmt {
+  const val DEFAULT = 1f
+  fun clamp(a: Float) = if (a.isNaN()) DEFAULT else a.coerceIn(0f, 2f)
+  fun prefKey(id: String) = "matAmt.$id"
+  /** Shaders that declare uAmt in their last pass handle strength themselves; the rest get the built-in src/material mix pass. */
+  fun needsGenericPass(amt: Float, lastPassDeclaresAmt: Boolean) = !lastPassDeclaresAmt && amt != DEFAULT
+  const val MIX_FRAG = "uniform sampler2D uSrc; uniform sampler2D uMat; uniform float uAmt; varying vec2 vUv;\n" +
+    "void main(){ vec4 m = texture2D(uMat, vUv); gl_FragColor = vec4(clamp(mix(texture2D(uSrc, vUv).rgb, m.rgb, uAmt), 0.0, 1.0), m.a); }\n"
+}
+
 object MaterialShaderSource {
   const val VERT = "attribute vec2 aPos;\nvarying vec2 vUv;\nvoid main(){ vUv = aPos*0.5+0.5; gl_Position = vec4(aPos,0.,1.); }\n"
   const val PRECISION = "precision mediump float;\n"
