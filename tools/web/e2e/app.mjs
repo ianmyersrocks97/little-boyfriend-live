@@ -168,12 +168,12 @@ ok('Universe closes', !(await page.isVisible('#overlay iframe')));
 
 // 8. Material Worlds ---------------------------------------------------------------------------------------------------------
 const MATDIR = resolve(OUT, '../materials'); mkdirSync(MATDIR, { recursive: true });
-const SHIP = ['anime_cel', 'graphite', 'soft_pixel', 'paper_cutout'], CAND = ['clay', 'felt', 'printed_comic', 'gouache', 'crosshatch_ink', 'watercolor', 'kuwahara_oil'];
+const SHIP = ['anime_cel', 'graphite', 'soft_pixel', 'clay', 'felt', 'paper_cutout', 'printed_comic', 'gouache', 'crosshatch_ink', 'watercolor', 'stained_glass', 'cross_stitch', 'knit', 'toy_bricks', 'wax_crayon'], CAND = ['kuwahara_oil', 'mosaic_tiles', 'linocut'];
 const mats = await ev(() => window.__lbf.renderer.listMaterials());
-ok('registry from the lab commit: Original + 4 ship + 7 candidates', mats.length === 12 && mats[0].id === 'original' && SHIP.every(i => mats.find(m => m.id === i)?.status === 'ship') && CAND.every(i => mats.find(m => m.id === i)?.status === 'candidate'), mats.map(m => m.id + ':' + m.status).join(' '));
+ok('registry from the lab commit: Original + 15 ship + 3 candidates', mats.length === 19 && mats[0].id === 'original' && SHIP.every(i => mats.find(m => m.id === i)?.status === 'ship') && CAND.every(i => mats.find(m => m.id === i)?.status === 'candidate'), mats.map(m => m.id + ':' + m.status).join(' '));
 await page.click('#b-gear'); await page.click('#tabs >> text=Scene');
 const shownBtns = await page.locator('#panel .btn').allTextContents();
-ok('settings Material item: Original + Anime, Pencil, Soft Pixel, Paper Cutout only (no lab entries without ?lab=1)', ['Original', 'Anime', 'Pencil', 'Soft Pixel', 'Paper Cutout'].every(n => shownBtns.some(t => t.replace('✓ ', '') === n)) && !shownBtns.some(t => t.includes('(lab)') || /Claymation|Watercolor|Kuwahara/.test(t)), shownBtns.join(' | '));
+ok('settings Material item: Original + the 15 ship looks (no lab entries without ?lab=1)', ['Original', 'Anime', 'Pencil', 'Soft Pixel', 'Paper Cutout', 'Claymation', 'Stained Glass', 'Toy Bricks', 'Crayon'].every(n => shownBtns.some(t => t.replace('✓ ', '') === n)) && !shownBtns.some(t => t.includes('(lab)') || /Kuwahara|Mosaic|Linocut/.test(t)), shownBtns.join(' | '));
 await page.click('#panel >> text=Anime');
 await until(async () => (await stats()).material === 'anime_cel', 15000);
 ok('choosing Anime in settings persists the id and activates it', (await ev(() => JSON.parse(localStorage.getItem('lbf.prefs')).material)) === 'anime_cel' && (await stats()).material === 'anime_cel');
@@ -201,7 +201,7 @@ const contact = await ev(async list => {
   return c.toDataURL('image/png');
 }, shots);
 writeFileSync(`${MATDIR}/contact.png`, Buffer.from(contact.split(',')[1], 'base64'));
-ok('contact image of all materials written', shots.length === 11, `${MATDIR}/contact.png`);
+ok('contact image of all materials written', shots.length === SHIP.length + CAND.length, `${MATDIR}/contact.png`);
 
 // failure paths: missing file, real GLSL compile error, unknown id -> Original, never black
 const fail = await ev(async () => {
@@ -290,13 +290,13 @@ await ev(() => window.__lbf.renderer.setMaterial('original'));
 
 // ?lab=1 shows candidates (labelled), without it they stay hidden; a persisted hidden candidate falls back to Original
 const lab = await ctx.newPage();
-await lab.goto(URL0 + '&lab=1'); await lab.waitForFunction(() => window.__lbf?.renderer?.listMaterials().length === 12, null, { timeout: 30000 });
+await lab.goto(URL0 + '&lab=1'); await lab.waitForFunction(n => window.__lbf?.renderer?.listMaterials().length === n, 1 + SHIP.length + CAND.length, { timeout: 30000 });
 await lab.click('#b-gear'); await lab.click('#tabs >> text=Scene');
 const labBtns = await lab.locator('#panel .btn').allTextContents();
-ok('?lab=1: 7 candidates appear labelled "(lab)" next to the 4 ship materials', labBtns.filter(t => t.includes('(lab)')).length === 7 && labBtns.some(t => t.includes('Claymation (lab)')) && labBtns.some(t => t.replace('✓ ', '') === 'Pencil'), labBtns.join(' | '));
-await lab.click('#panel >> text=Claymation (lab)');
-const labOn = await until(async () => (await lab.evaluate(() => window.__lbf.renderer.stats().material)) === 'clay', 20000);
-ok('?lab=1: a candidate (Claymation) can be selected and runs', labOn);
+ok('?lab=1: the candidates appear labelled "(lab)" next to the ship materials', labBtns.filter(t => t.includes('(lab)')).length === CAND.length && labBtns.some(t => t.includes('Mosaic (lab)')) && labBtns.some(t => t.replace('✓ ', '') === 'Pencil'), labBtns.join(' | '));
+await lab.click('#panel >> text=Mosaic (lab)');
+const labOn = await until(async () => (await lab.evaluate(() => window.__lbf.renderer.stats().material)) === 'mosaic_tiles', 20000);
+ok('?lab=1: a candidate (Mosaic) can be selected and runs', labOn);
 await lab.close();
 await page.reload(); await boot();
 ok('without ?lab=1 a persisted candidate id falls back to Original', (await stats()).material === 'original' && (await ev(() => window.__lbf.renderer.stats().material_status)) === '');

@@ -100,3 +100,11 @@ HP float snoise(HP vec2 v) {
   g.yz = a0.yz * x12.xz + h.yz * x12.yw;
   return 130.0 * dot(m, g);
 }
+
+// ---- Round 2 (new looks) helpers. Appended; everything above is unchanged.
+// two stable hashes of an integer cell id (screen/frame-anchored patterns only; never animated)
+vec2 hash22(vec2 p) { return vec2(hash21(p), hash21(p + vec2(17.13, 5.71))); }
+// distance from p to the segment a-b (capsule core)
+float sdSeg(vec2 p, vec2 a, vec2 b) { vec2 pa = p - a, ba = b - a; return length(pa - ba * clamp(dot(pa, ba) / dot(ba, ba), 0.0, 1.0)); }
+// signed distance to a rounded box of half size `hb` and corner radius `r`
+float sdRBox(vec2 p, vec2 hb, float r) { vec2 q = abs(p) - hb + r; return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - r; }
