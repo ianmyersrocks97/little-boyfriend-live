@@ -17,6 +17,13 @@ M = [
   ["textures/hatch_a.png", "textures/hatch_b.png", "textures/paper_tooth.png"]),
  ("watercolor", "Watercolor", "candidate", strong + [{"frag": "watercolor.glsl", "scale": 1.0}], ["textures/paper_tooth.png"]),
  ("kuwahara_oil", "Kuwahara Oil", "candidate", [{"frag": "kuwahara.glsl", "scale": 0.5}, {"frag": "kuwahara_oil.glsl", "scale": 1.0}], ["textures/paper_tooth.png"]),
+ # ---- round 2 (w/materials-new): new looks. Appended only.
+ ("stained_glass", "Stained Glass", "candidate", base + [{"frag": "stained_glass.glsl", "scale": 1.0}], []),
+ ("mosaic_tiles", "Mosaic", "candidate", [{"frag": "mosaic_tiles.glsl", "scale": 1.0}], []),
+ ("cross_stitch", "Cross-Stitch", "candidate", [{"frag": "cross_stitch.glsl", "scale": 1.0}], []),
+ ("knit", "Knitted", "candidate", [{"frag": "knit.glsl", "scale": 1.0}], []),
+ ("toy_bricks", "Toy Bricks", "candidate", [{"frag": "toy_bricks.glsl", "scale": 1.0}], []),
+ ("wax_crayon", "Crayon", "candidate", base + [{"frag": "wax_crayon.glsl", "scale": 1.0}], ["textures/paper_tooth.png"]),
 ]
 import sys
 reg = {"schema": 1, "version": "m1", "materials": [dict(id=i, name=n, status=s, passes=p, textures=t) for i, n, s, p, t in M]}

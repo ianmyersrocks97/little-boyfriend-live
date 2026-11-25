@@ -255,6 +255,96 @@
    "textures": [
     "textures/paper_tooth.png"
    ]
+  },
+  {
+   "id": "stained_glass",
+   "name": "Stained Glass",
+   "status": "candidate",
+   "passes": [
+    {
+     "frag": "base_h.glsl",
+     "scale": 0.5
+    },
+    {
+     "frag": "base_v.glsl",
+     "scale": 0.5
+    },
+    {
+     "frag": "stained_glass.glsl",
+     "scale": 1.0
+    }
+   ],
+   "textures": []
+  },
+  {
+   "id": "mosaic_tiles",
+   "name": "Mosaic",
+   "status": "candidate",
+   "passes": [
+    {
+     "frag": "mosaic_tiles.glsl",
+     "scale": 1.0
+    }
+   ],
+   "textures": []
+  },
+  {
+   "id": "cross_stitch",
+   "name": "Cross-Stitch",
+   "status": "candidate",
+   "passes": [
+    {
+     "frag": "cross_stitch.glsl",
+     "scale": 1.0
+    }
+   ],
+   "textures": []
+  },
+  {
+   "id": "knit",
+   "name": "Knitted",
+   "status": "candidate",
+   "passes": [
+    {
+     "frag": "knit.glsl",
+     "scale": 1.0
+    }
+   ],
+   "textures": []
+  },
+  {
+   "id": "toy_bricks",
+   "name": "Toy Bricks",
+   "status": "candidate",
+   "passes": [
+    {
+     "frag": "toy_bricks.glsl",
+     "scale": 1.0
+    }
+   ],
+   "textures": []
+  },
+  {
+   "id": "wax_crayon",
+   "name": "Crayon",
+   "status": "candidate",
+   "passes": [
+    {
+     "frag": "base_h.glsl",
+     "scale": 0.5
+    },
+    {
+     "frag": "base_v.glsl",
+     "scale": 0.5
+    },
+    {
+     "frag": "wax_crayon.glsl",
+     "scale": 1.0
+    }
+   ],
+   "textures": [
+    "textures/paper_tooth.png"
+   ]
   }
  ]
 }
