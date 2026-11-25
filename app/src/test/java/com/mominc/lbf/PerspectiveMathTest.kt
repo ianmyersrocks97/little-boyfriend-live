@@ -70,6 +70,25 @@ class PerspectiveMathTest {
   @Test fun intrinsicsCrop4x3() = check(1600f, 1200f, 1300f, 1310f, 805f, 590f, 1080f, 1920f)
   @Test fun intrinsicsLowRes720() = check(640f, 480f, 520f, 520f, 321f, 238f, 720f, 1280f)
 
+  @Test fun configPick() {
+    assertEquals(1, ArConfigPick.index(intArrayOf(640, 1280, 1920, 3840), 1280))
+    assertEquals(2, ArConfigPick.index(intArrayOf(640, 1280, 1920), 1600)) // tie -> larger
+    assertEquals(-1, ArConfigPick.index(intArrayOf(), 1920))
+  }
+
+  @Test fun blitEncodeGlslIsTheCodecTwin() {
+    val g = ArCoreSource.ENCODE_GLSL
+    val r = Regex("""z < (\d+\.\d+) \|\| z > (\d+\.\d+)""").find(g) ?: error("range line changed")
+    assertEquals(DepthCodec.NEAR_M, r.groupValues[1].toFloat(), 0f); assertEquals(DepthCodec.FAR_M, r.groupValues[2].toFloat(), 0f)
+    assertTrue(g.contains("(1.0 / z - 0.125) / (4.0 - 0.125)") && g.contains("253.0") && g.contains("/ 255.0"))
+    var z = 0.26f
+    while (z < 7.9f) { // same arithmetic as the shader
+      val t = ((1f / z - 0.125f) / (4.0f - 0.125f)).coerceIn(0f, 1f)
+      assertEquals("z=$z", DepthCodec.encode(z), 1 + Math.floor((t * 253f + 0.5f).toDouble()).toInt())
+      z += 0.11f
+    }
+  }
+
   // ---- pose convention
   private fun meta(m: FloatArray, up: FloatArray = floatArrayOf(0f, 1f, 0f)) =
     FrameMeta(0, 0, 1080, 1920, 1500f, 1500f, 540f, 960f, m, up, true, true, 0f)

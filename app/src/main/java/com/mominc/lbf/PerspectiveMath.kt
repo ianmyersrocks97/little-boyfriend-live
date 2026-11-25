@@ -35,6 +35,18 @@ object ArFraming {
   }
 }
 
+/** ARCore CameraConfig choice: index whose longest texture side is closest to the encoder's long side (ties: the larger), -1 if none. */
+object ArConfigPick {
+  fun index(longSides: IntArray, target: Int): Int {
+    var best = -1
+    for (i in longSides.indices) {
+      val d = abs(longSides[i] - target)
+      if (best < 0 || d < abs(longSides[best] - target) || (d == abs(longSides[best] - target) && longSides[i] > longSides[best])) best = i
+    }
+    return best
+  }
+}
+
 /** Camera-pose convention helpers for FrameMeta.cameraToWorld (column-major, OpenGL camera: x right, y up, -z forward). */
 object PerspPose {
   fun forward(m: FloatArray) = floatArrayOf(-m[8], -m[9], -m[10])
