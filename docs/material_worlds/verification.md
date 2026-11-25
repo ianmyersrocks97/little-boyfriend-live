@@ -23,3 +23,12 @@ Setup note: with the T3 default `-gpu auto` (and swiftshader_indirect) the host 
 
 ## NOT proven (needs a physical phone)
 Pixel GPU timing/thermals, 1080p and 20-minute sustained runs, real camera footage and tone, real-device shader precision (fp16 behaviour of mediump paths, highp fallback), memory over 20 pause/resume cycles, A/V sync against material load, Exp 8 path, iPhone/web.
+
+## Tuned lab shaders (lab head 592759f) - re-check 2026-11-24
+APK dist/LittleBoyfriendLIVE-0.10.0-debug.apk sha256 b89383a941c3d2a4cb4db82620723b50d09f65376eedb04553cc7eabad7e1b3b; 138 JVM tests, 0 failures.
+Runtime note: Pencil's half-scale pass stores a feature layer in ALPHA. Passes render into plain RGBA8 FBOs and the renderer now calls `glDisable(GL_BLEND)` before every chain (no blend/premultiply); the final graphite pass writes alpha 1.0, so nothing leaks downstream.
+Emulator (same -gpu host emulator, pink dollhouse, Extreme 8 Live, virtualscene): evidence/tuned_anime.png, tuned_pencil.png, tuned_softpixel.png, tuned_papercutout.png, tuned_contact.png (3-up), photos/tuned_*.jpg (720x1280), tuned_logcat.txt.
+- All four compile and run; no black frames, no shader errors/disabled-material log lines; frame art, rim, glass, strip untouched.
+- Counters per active material: Pencil (4 passes) 8.0 poses/s = 8.0 executions/s vs ~38 presented/s; Soft Pixel 8.0/8.0/34; Paper Cutout 8.0/8.0/30; Anime 7.0/7.0/18 (window includes the Original start and a slow emulator period). The 4-pass Pencil still runs once per pose.
+- Looks: Pencil is now mostly clean white paper with sparse diagonal graphite hatching and checker detail (much cleaner than before); Soft Pixel is chunky with a palette; Paper Cutout is bolder with flat shadows. Emulator-only judgement on a synthetic scene, not real faces/rooms.
+Still NOT proven: physical phone GPU time of the 4-pass Pencil, real footage look, fp16 behaviour, thermals.
