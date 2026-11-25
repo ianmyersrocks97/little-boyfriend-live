@@ -37,8 +37,8 @@ android {
     applicationId = "com.mominc.littleboyfriend"
     minSdk = 29
     targetSdk = 37
-    versionCode = 14
-    versionName = "0.13.0"
+    versionCode = 15
+    versionName = "0.14.0"
     ndk { abiFilters += listOf("arm64-v8a", "x86_64") } // Pixel + emulator
   }
   externalNativeBuild { cmake { path = file("src/main/cpp/CMakeLists.txt"); version = "3.31.6" } }
@@ -66,6 +66,8 @@ dependencies {
   implementation("androidx.core:core:1.8.0") // WindowInsetsCompat (already in the dependency graph; now explicit)
   // Pinned: ONNX Runtime Android 1.28.0 (MIT) -- local surround generation (MI-GAN). Full build, arm64-v8a + x86_64 only via abiFilters.
   implementation("com.microsoft.onnxruntime:onnxruntime-android:1.28.0")
+  // Pinned: ARCore 1.57.0 (Google Maven; ARCore Additional Terms of Service) -- optional depth/pose camera behind the miniaturePerspective kill switch.
+  implementation("com.google.ar:core:1.57.0")
   testImplementation("junit:junit:4.13.2")
   testImplementation("org.json:json:20231013") // real org.json for JVM unit tests (android.jar stubs it)
 }

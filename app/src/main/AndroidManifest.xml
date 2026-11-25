@@ -1,6 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
   <uses-feature android:name="android.hardware.camera.any" android:required="true" />
+  <!-- ARCore is optional: the app installs and runs on the plain Camera2 path without it. -->
+  <uses-feature android:name="android.hardware.camera.ar" android:required="false" />
   <uses-feature android:glEsVersion="0x00020000" android:required="true" />
   <uses-permission android:name="android.permission.CAMERA" />
   <uses-permission android:name="android.permission.RECORD_AUDIO" />
@@ -13,6 +15,7 @@
     android:allowBackup="false"
     android:theme="@android:style/Theme.DeviceDefault.NoActionBar"
     android:enableOnBackInvokedCallback="true">
+    <meta-data android:name="com.google.ar.core" android:value="optional" />
     <activity
       android:name=".MainActivity"
       android:exported="true"
