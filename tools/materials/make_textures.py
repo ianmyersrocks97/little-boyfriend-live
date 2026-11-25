@@ -82,4 +82,16 @@ L = [np.asarray(l.resize((N, N), Image.LANCZOS), np.float32) / 255 for l in lay]
 wool = 0.5 + (L[0] - L[1]) * 0.6
 wool = np.clip(wool, 0, 1)
 Image.fromarray((wool * 255).astype(np.uint8)).filter(ImageFilter.GaussianBlur(0.5)).save(OUT + 'felt_wool.png')
+
+# --- round 2 (our own code): brush.png rebuilt as a truly periodic streak atlas (FFT-filtered noise). The m1 version was built with
+# non-periodic resizes, so its tile edge showed as straight seams once it was rotated and magnified (gouache).
+def fft_streaks(lx, ly, seed):
+    g = np.random.default_rng(seed).standard_normal((N, N))
+    fx = np.fft.fftfreq(N)[None, :]; fy = np.fft.fftfreq(N)[:, None]
+    filt = np.exp(-((fx * lx) ** 2 + (fy * ly) ** 2) * 2 * np.pi ** 2)   # gaussian correlation lengths lx, ly (texels)
+    a = np.fft.ifft2(np.fft.fft2(g) * filt).real
+    return (a - a.mean()) / (a.std() + 1e-9)
+brush2 = 0.7 * fft_streaks(20, 4, 41) + 0.3 * fft_streaks(8, 1.4, 42)
+brush2 = brush2 / brush2.std()
+Image.fromarray((np.clip(0.5 + brush2 * 0.16, 0, 1) * 255).astype(np.uint8)).save(OUT + 'brush.png')
 print('ok')
