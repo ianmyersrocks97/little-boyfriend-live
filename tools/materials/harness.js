@@ -1,5 +1,5 @@
 // Browser side of contact.mjs: the SAME pass-assembly rules as MATERIALS_CONTRACT.md, in WebGL1 or WebGL2.
-const LIB = '/app/src/main/assets/shaders/material/';
+const LIB = new URLSearchParams(location.search).get('lib') || '/app/src/main/assets/shaders/material/';
 const VERT = 'attribute vec2 aPos; varying vec2 vUv; void main(){ vUv = aPos*0.5+0.5; gl_Position = vec4(aPos,0.,1.); }';
 const PREC = 'precision mediump float;\n';   // runtime precision line (mediump; highp guarded inside common.glsl)
 const txt = async u => { const r = await fetch(u); if (!r.ok) throw new Error(u + ' ' + r.status); return r.text(); };
@@ -238,4 +238,18 @@ H.temporalNoise = async (url, sigma, ids, w, h, n = 16) => {
     x.putImageData(id, 0, 0); frames.push(c);
   }
   return H.temporalCanvases(frames, ids, w, h);
+};
+
+// Phone-size tiles: render the held pose at w x h (720x1280), downscale to tileW (the aperture's width on a 412-wide screen).
+// Returns one PNG data URL per id: a row of tiles, one per source.
+H.tuneRows = async (urls, ids, w, h, tileW) => {
+  const r = getR(2), tileH = Math.round(tileW * h / w), out = {};
+  const srcs = []; for (const u of urls) srcs.push(cover(await loadImg(u), w, h));
+  for (const id of ids) {
+    const c = document.createElement('canvas'); c.width = tileW * urls.length; c.height = tileH; const x = c.getContext('2d');
+    x.imageSmoothingEnabled = true; x.imageSmoothingQuality = 'high';
+    srcs.forEach((s, i) => { r.setSource(s); x.drawImage(toCanvas(r.read(r.run(id, w, h), w, h)), i * tileW, 0, tileW, tileH); });
+    out[id] = c.toDataURL('image/png');
+  }
+  return out;
 };
