@@ -1,0 +1,16 @@
+11-24 16:18:42.410  2783  3058 I LBF     : MATCOUNT mat=anime_cel pose_accepted=2263 material_executions=1525 cache_reuse=6077 presented_output=8342 switches=5
+11-24 16:18:43.411  2783  3058 I LBF     : MATCOUNT mat=anime_cel pose_accepted=2271 material_executions=1533 cache_reuse=6110 presented_output=8383 switches=5
+11-24 16:18:44.424  2783  3058 I LBF     : MATCOUNT mat=anime_cel pose_accepted=2279 material_executions=1541 cache_reuse=6136 presented_output=8417 switches=5
+11-24 16:18:45.515  2783  3058 I LBF     : MATCOUNT mat=anime_cel pose_accepted=2288 material_executions=1550 cache_reuse=6164 presented_output=8454 switches=5
+11-24 16:18:46.520  2783  3058 I LBF     : MATCOUNT mat=anime_cel pose_accepted=2296 material_executions=1558 cache_reuse=6197 presented_output=8495 switches=5
+11-24 16:18:47.571  2783  3058 I LBF     : MATCOUNT mat=anime_cel pose_accepted=2304 material_executions=1566 cache_reuse=6233 presented_output=8539 switches=5
+11-24 16:18:48.584  2783  3058 I LBF     : MATCOUNT mat=anime_cel pose_accepted=2313 material_executions=1575 cache_reuse=6262 presented_output=8577 switches=5
+11-24 16:18:49.595  2783  3058 I LBF     : MATCOUNT mat=anime_cel pose_accepted=2320 material_executions=1582 cache_reuse=6291 presented_output=8613 switches=5
+11-24 16:18:50.618  2783  3058 I LBF     : MATCOUNT mat=anime_cel pose_accepted=2329 material_executions=1591 cache_reuse=6330 presented_output=8661 switches=5
+11-24 16:18:51.620  2783  3058 I LBF     : MATCOUNT mat=anime_cel pose_accepted=2336 material_executions=1598 cache_reuse=6365 presented_output=8703 switches=5
+11-24 16:18:52.684  2783  3058 I LBF     : MATCOUNT mat=anime_cel pose_accepted=2344 material_executions=1606 cache_reuse=6393 presented_output=8739 switches=5
+11-24 16:18:53.689  2783  3058 I LBF     : MATCOUNT mat=anime_cel pose_accepted=2353 material_executions=1615 cache_reuse=6423 presented_output=8778 switches=5
+11-24 16:18:54.693  2783  3058 I LBF     : MATCOUNT mat=anime_cel pose_accepted=2361 material_executions=1623 cache_reuse=6457 presented_output=8820 switches=5
+11-24 16:18:55.714  2783  3058 I LBF     : MATCOUNT mat=anime_cel pose_accepted=2366 material_executions=1628 cache_reuse=6483 presented_output=8851 switches=5
+11-24 16:18:56.732  2783  3058 I LBF     : MATCOUNT mat=anime_cel pose_accepted=2374 material_executions=1636 cache_reuse=6497 presented_output=8873 switches=5
+11-24 16:18:57.745  2783  3058 I LBF     : MATCOUNT mat=anime_cel pose_accepted=2383 material_executions=1645 cache_reuse=6519 presented_output=8904 switches=5

@@ -1,21 +1,25 @@
 # Verification - 0.10.0 native Material runtime (2026-11-24)
 
-## Proven (JVM, `gradlew testDebugUnitTest`): 137 tests, 0 failures (127 old + 10 new in MaterialTest)
-- Registry parsing: passes, scale clamp, textures (string or {file}), duplicate id first-wins, ship/candidate/rejected visibility (candidates debug-only), bad JSON / wrong schema -> Original only.
-- Unknown / missing / rejected / hidden id (and old prefs with no `materialId`) -> `original`.
-- Shader source assembly order: precision line + common.glsl + pass; shared vertex shader.
-- Pose-gated execution: 300 output ticks @ 8 poses/s, switches mid-stream: executions == poses-while-active + switch re-renders, ~8 poses/s, executions < 100 of 300 ticks; Original never executes; a switch re-render is not counted as a pose.
-- Build: debug APK assembles with the merged LAB milestone library (Anime, Pencil=graphite, Soft Pixel ship; 8 candidates debug-only).
+APK: dist/LittleBoyfriendLIVE-0.10.0-debug.apk sha256 8b9998c0b4bbe9f62a6a1cfd1b9de82645f349eea4d8ff740e97a172e0d39462 (merged with lab head d091139).
 
-## NOT proven - emulator demo was BLOCKED
-The T3 device panel could not be driven: the emulator (emulator-5554, MYR5_Pixel_API35) was held by another thread's agent-device session `t3-84a4563e47d9adc197c3e104` (created 13:55, last event 14:16, before the emulator restarted at 15:27 - looks stale). `open` returned DEVICE_IN_USE even after `--wait 120000`. Per the device-tool rules I did not close or reuse another session and did not drive the UI over adb. The 0.10.0 APK is installed on the emulator via adb with camera/mic granted, ready to drive.
-So NOTHING GL is runtime-verified yet: shader compile of the LAB shaders on GLES (any driver), texture loading, FBO completeness, the Material list UI, live camera + dollhouse frame look, photos, recording with Anime (ffprobe), logcat counters (the app logs `MATCOUNT mat=... pose_accepted=... material_executions=... cache_reuse=... presented_output=...` once per second under tag LBF, and the Diag tab shows the same line). No evidence files exist under evidence/.
-A shader failure is handled (material disabled, Original, status text), but that path is also untested on a device.
+## JVM (`gradlew testDebugUnitTest`): 138 tests, 0 failures (127 old + 11 new in MaterialTest)
+Registry parsing/fallback (unknown, missing, rejected, hidden, bad JSON -> Original), merge of registries, shader assembly order, highp->mediump downgrade, pose-gated counting (300 ticks @ 8 poses/s: executions == poses-while-active + switch re-renders, far below output ticks), Original never executes, a switch re-render is not a pose.
 
-Design limits worth knowing
-- Switch re-render reuses the exact held pose in Extreme 8 Live (ring texture). In plain 8 fps modes the held raw pose is not kept (Original is a no-copy bypass), so a switch re-renders from the current camera frame (one new pose, not a motion step).
-- GL context/size change drops material programs; they recompile on the next tick (old FBOs leak only on a size change).
-- Photo: takes the displayed output, so it includes the held material pose.
+## Emulator (MYR5_Pixel_API35, Android 15 x86_64, camera = virtualscene room with a TV, EMULATED, not a phone) - evidence/
+Setup note: with the T3 default `-gpu auto` (and swiftshader_indirect) the host emulator process died ~10-15 s after this app started (no guest crash in logcat; Settings alone survived). `-gpu host` is stable; the demo ran on an emulator I booted with `-gpu host -camera-back virtualscene`.
+- Launch: app up, camera live (00_launch.png), pink dollhouse frame on, Extreme 8 Live selected (Motion tab; status line "NORMAL lag 150ms ring 22/22 uniq ~8/s").
+- Material list (Scene tab -> Material): Original, Anime, Pencil, Soft Pixel, Claymation, ..., Paper Cutout (debug build also shows candidates).
+- Screenshots + photos per material: Anime 01/05 + photos/photo_anime.jpg, Pencil 02 + photo_pencil.jpg, Soft Pixel 03 + photo_softpixel.jpg, Paper Cutout 04 + photo_papercutout.jpg (all 720x1280 JPEG, material baked in, frame untouched), Original 07.
+- Frame art, rim, glass, light strip, gear stay unfiltered in every screenshot; only the interior scene changes. No black frames, no shader errors, nothing logged as "disabled" (all 5 materials compiled and ran on this GL stack).
+- Recording ~15 s with Anime (app saved the Extreme 8 Live 1.5x export; no separate master was left): evidence/LBF_20261124_161843_1.5x.mp4. ffprobe: `h264 1280x720 (rotation -90 = 720x1280 portrait) 237 frames 9.41 s` + `aac 10.37 s` -> video + audio present. clip_frame_4s.png shows Anime look inside the pink frame.
+- Counters (logcat tag LBF `MATCOUNT`, 1/s; evidence/logcat_recording_anime.txt): Anime, 15 s window: pose_accepted +120 (8.0/s), material_executions +120 (8.0/s), presented_output +562 (~37/s), cache_reuse +442. So material work follows the 8/s pose cadence, not output frames.
+- Switch to Original: mat=original, material_executions frozen at 2033 while pose_accepted keeps rising (2884 -> 2925): exact bypass, no material work (evidence/logcat_after_original.txt).
+- Switches counted: 6 over the session (Anime, Soft Pixel, Pencil, Paper Cutout, Anime, Original).
 
-## Not proven anywhere
-Physical Pixel thermals/perf, 1080p 20-minute sustained run, GPU timing (only counters), memory across 20 pause/resume cycles, A/V sync with material, iPhone/web.
+## What looked off
+- Pencil is very streaky/horizontal on this checkerboard + wood scene; a look call for Ian/lab, not a runtime fault.
+- Emulator output was 30-37 fps ticks and 7.5-8.8 unique/s (host emulator, not a Pixel).
+- In plain 8 fps modes (not Extreme 8 Live) a material switch re-renders from the current camera frame (one new pose); in Extreme 8 Live it re-renders the exact held pose (ring). Only the Extreme 8 Live path was exercised on the emulator.
+
+## NOT proven (needs a physical phone)
+Pixel GPU timing/thermals, 1080p and 20-minute sustained runs, real camera footage and tone, real-device shader precision (fp16 behaviour of mediump paths, highp fallback), memory over 20 pause/resume cycles, A/V sync against material load, Exp 8 path, iPhone/web.
