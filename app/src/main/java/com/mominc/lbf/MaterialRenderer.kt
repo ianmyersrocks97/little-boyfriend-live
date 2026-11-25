@@ -58,6 +58,7 @@ class MaterialRenderer(private val assets: AssetManager) {
   fun render(src: Int, w: Int, h: Int, seed: Float): Int {
     val m = material ?: throw MaterialException("no material loaded")
     srcW = w; srcH = h
+    glDisable(GL_BLEND) // pass outputs are plain RGBA8 (alpha may carry a feature layer): never blend / premultiply
     for ((i, p) in passes.withIndex()) {
       ensureTarget(p, maxOf(1, (w * p.scale).toInt()), maxOf(1, (h * p.scale).toInt()))
       glBindFramebuffer(GL_FRAMEBUFFER, p.fbo)
