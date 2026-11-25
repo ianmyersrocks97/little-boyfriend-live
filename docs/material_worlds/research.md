@@ -188,3 +188,36 @@ low-frequency component removed (`tools/materials/make_textures.py`), so the til
 - Soft Pixel 120x213 / 240x427 variants and a Kuwahara-based gouache variant were not built.
 - `emulator-rec.mp4` is a static synthetic room (identical frames at 8 fps); temporal numbers come from `rtmp-received.mp4` and the synthetic-noise sequences.
 - Windows git warns about LF/CRLF on the new files; GLSL is insensitive to it.
+
+## 8. Round 2: candidate promotion
+
+Date 2026-11-24. Branch `w/materials-promote` off `w/materials-lab` @ 592759f. Six candidates tuned at phone size (720x1280 render, downscaled to 300 px wide = about the
+aperture on a 412-wide screen) on `aperture07`, `emulator_still` and CC0 photos p1/p3/p4, at least two look-and-fix rounds each (most had three to five). Before = shaders at 592759f
+(staged in `D:/Research/lbf-materials/before_r2`). Sheets (rows: original / before / after): `docs/material_worlds/contact/tune_r2_<id>.jpg`. Tools: `tools/materials/tune_r2.mjs`
+(sheets), `flick.mjs` (flicker + repeat + timing without touching results.json), `comp_check.mjs` (H.264 round trip). Full `contact.mjs` re-run at the end: every pass of every material
+compiles in WebGL1 and WebGL2, held-pose repeat diff 0 B for all 12, `results.json` + sheets regenerated.
+Numbers are SwiftShader (CPU) at 1080x1920, +-25% run to run, NOT phone timings. Flicker = rtmp clip, x source (source 0.301). No new third-party code (NOTICE.md updated).
+
+| id | what failed | change | ms before -> after | flicker rtmp before -> after | verdict |
+|---|---|---|---|---|---|
+| clay | fingerprint whorls = concentric rings on flat walls/shirts; skin airbrushed | whorl layer removed (texture no longer bound); added hand lumps (broad static simplex height, slope-lit from upper left, frame anchored) + clay micro and a 3x-scale tool-mark layer, all edge-masked so eyes/mouth keep their contour; highlight knee 0.6 -> 0.68 so white walls are light clay, not grey | 148 -> 168 | 0.62x -> 0.62x | **ship** |
+| felt | white wall / sky = grey speckle and topographic contour lines; fibres were isotropic grain | base is now the 4-pass strong flatten (as clay); new generated strand atlas `felt_wool.png` (9000 short curved strands); strands follow a static direction field that snaps to 4 directions and cross-fades two (a smooth per-pixel rotation of the atlas swirled it into whorls); tonal band edges dithered by the strands; strand strength fades on bright flat areas and on fine detail (eyes) | 152 -> 216 | 0.64x -> 0.60x | **ship** |
+| printed_comic | image darkened on bright scenes; 4.7 px dots; ink heavy on mouths | tone gamma-lifted (pow .72) before banding, brighter relight, dots start only in real shadows (dark > .16) and are multiplied lighter; pitch 7 -> 12 ref px (8 px at 720p, 12 px at 1080p); ink thresholds .14/.34 -> .17/.40 and wide ring weight .85 -> .70 | 105 -> 106 | 0.53x -> 0.78x | **ship** (see compression) |
+| gouache | streaks read as noise on flat bright areas; seam near sharp gradients | seam cause: gradient angle flips by 180 deg across a ridge, and the m1 brush atlas was neither 180-degree symmetric nor periodic (tile edge showed as straight seams once rotated/magnified). Atlas rebuilt as FFT-filtered periodic streaks; strokes sampled symmetric (two taps); direction from a 5 ref-px Sobel; linear cross-fade; strokes wider (2x scale), amplitude .40 -> .15 and faded on bright and on flat areas | 95 -> 119 | 0.69x -> 0.70x | **ship** |
+| crosshatch_ink | 1.56x flicker (lines + tone from the raw photo) | pass chain is now Pencil's (base_h, base_v, graphite_blur2) so lines/tone come from the flattened base; gated line mask and fine feature layer as Pencil; hatch tone range widened | 84 -> 138 | 1.56x -> 1.03x (noise3 .78x -> .25x, noise8 .82x -> .20x) | **ship** (eyes faint on p3) |
+| watercolor | warp gave double edges on window frames/hands, nose/lip glitches | warp is edge-weighted (strong/fine edges keep their position) and lower frequency; pooled pigment is a one-sided ring (centre darker than ring mean) instead of a symmetric Sobel that drew two bands on thin bars; granulation .22 -> .28 | 117 -> 130 | 0.69x -> 0.65x | **ship** |
+
+Flicker side note (crosshatch): the metric is dominated by the high-contrast checker TV in the rtmp room; ink pixel count matters more than gate strength. A wider custom blur pass and a quarter-scale
+tone pass both made it worse (1.15-1.27x) and were dropped; the shipped config is the Pencil chain with soft hatch range (measured 1.03x, reproducible).
+
+**Compression check (printed_comic, handoff R-F):** 20 rendered 720x1280 poses (16 rtmp frames at 8 fps + aperture07, p1, p3, p4), each held 4 frames (30 fps output, 8 poses/s), x264 medium, yuv420p,
+`-b:v 5M` (effective 5.38 Mbps) and `4M` (4.54 Mbps), decoded back to PNG. Dots survive intact; no beat/moire stripes in the decoded frames. Metric: 9 px low-pass luma difference decoded vs rendered is
+1.2-1.3 levels mean (max 3-5), PSNR 31.5-35 dB. Evidence: `docs/material_worlds/contact/comp_printed_comic_h264_5mbps.png` (top raw, bottom decoded, 4 crops 1:1).
+Dot pitch is also tied to `uRef` (short edge / 1080), so 1080p output keeps the same on-screen size. Not tested: x264 is not the phone's MediaCodec encoder; other bitrates/hardware encoders may differ.
+
+**Verdicts** (status in `tools/materials/add_materials.py`; all six now `ship`, selectable in release builds): all six passed their HANDOFF "Reject if" list on the phone-size sheets, flicker <= 1.05x
+on the rtmp clip (worst crosshatch_ink 1.03x) and 0 differing bytes on a repeated pose. kuwahara_oil stays `candidate` (comparison point, untouched).
+Things to look at on a device: printed_comic puts a heavy ink "moustache" under the nose on p3 and black mouths on p4 (ink on lip shadow); crosshatch_ink hatches lit faces on p3 (eyes faint); clay skin
+is matte but mottled, not smooth plastic; felt fibre size was judged on a 300 px tile, a real screen may want it a little finer or coarser.
+**Not checked: no phone.** No GPU/fp16 (mediump) check (SwiftShader is fp32; all the changed final passes keep the highp guard, but `snoise` in clay/felt/watercolor needs highp to be exact, the old
+watercolor risk now applies to two more materials), no thermal/battery, no hardware-encoder moire test, no blind recognition test with other people, no real-camera footage (CC0 photos + the emulator/rtmp clips only).
