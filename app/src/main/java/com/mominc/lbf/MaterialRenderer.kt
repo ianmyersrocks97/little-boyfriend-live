@@ -14,7 +14,16 @@ import java.nio.ByteOrder
  */
 class MaterialRenderer(private val assets: AssetManager) {
   class MaterialException(msg: String) : Exception(msg)
-  companion object { const val PASS_UNIT0 = 1; const val TEX_UNIT0 = 5 } // 0 = uSrc; MaterialTest guards overlap + the GLES2 8-unit floor
+  companion object {
+    const val PASS_UNIT0 = 1; const val TEX_UNIT0 = 5 // 0 = uSrc; MaterialTest guards overlap + the GLES2 8-unit floor
+    /** uDepth (Phase 4 surface inputs): past every pass unit (1..4) and texture unit (5..8) so it can never collide (the 0.11.0 grey-noise bug was uTex0 sharing uPass3's unit). */
+    const val DEPTH_UNIT = 9
+    /** Dual / surface shaders need units 0..[DEPTH_UNIT]; GLES2 only guarantees 8, every phone GPU reports 16. Fewer = surface mapping off, legacy runs. */
+    const val SURFACE_UNITS = DEPTH_UNIT + 1
+    /** Every texture unit a material may bind, for the uniqueness assert. */
+    fun unitsUsed(passes: Int, textures: Int): List<Int> =
+      listOf(0) + (0 until minOf(passes - 1, 4)).map { PASS_UNIT0 + it } + (0 until minOf(textures, 4)).map { TEX_UNIT0 + it }
+  }
 
   private class Pass(val prog: Int, val scale: Float, val grid: Boolean = false) {
     val loc = HashMap<String, Int>()
@@ -26,6 +35,11 @@ class MaterialRenderer(private val assets: AssetManager) {
   private var passes: List<Pass> = emptyList()
   private var mix: Pass? = null // built-in strength pass for materials whose last shader has no uAmt
   private var texIds = IntArray(0)
+  private var dir0 = ""; private var highp0 = true
+  private var common0 = ""; private var lib0: String? = null; private var main0 = ""
+  private var surfPass: Pass? = null // surface variant of the last pass, compiled lazily on first live-depth frame
+  private var surfFailed = false
+  private var surfUnitsOk = false
   private var srcW = 0; private var srcH = 0
   private val quad = ByteBuffer.allocateDirect(8 * 4).order(ByteOrder.nativeOrder()).asFloatBuffer().apply { put(floatArrayOf(-1f, -1f, 1f, -1f, -1f, 1f, 1f, 1f)).position(0) }
 
@@ -39,8 +53,14 @@ class MaterialRenderer(private val assets: AssetManager) {
       glGetShaderPrecisionFormat(GL_FRAGMENT_SHADER, GL_HIGH_FLOAT, r, 0, pr, 0)
       val highp = r[0] != 0 || r[1] != 0
       val common = runCatching { text("$dir/common.glsl") }.getOrDefault("")
+      dir0 = dir; highp0 = highp; common0 = common; lib0 = null; surfFailed = false
+      val un = IntArray(1); glGetIntegerv(GL_MAX_TEXTURE_IMAGE_UNITS, un, 0); surfUnitsOk = un[0] >= SURFACE_UNITS
       val ps = ArrayList<Pass>()
-      for (p in m.passes) ps.add(Pass(program(MaterialShaderSource.fragment(common, text("$dir/${p.frag}"), highp), p.frag), p.scale, p.grid))
+      for (p in m.passes) {
+        val src = text("$dir/${p.frag}")
+        val fs = if (p.surf) MaterialShaderSource.surfaceFragment(common, surfLib(), src, surfMain(), false, highp) else MaterialShaderSource.fragment(common, src, highp)
+        ps.add(Pass(program(fs, p.frag), p.scale, p.grid))
+      }
       passes = ps
       mix = Pass(program(MaterialShaderSource.fragment("", MaterialAmt.MIX_FRAG, highp), "mix"), ps.last().scale)
       texIds = IntArray(m.textures.size) { texture("$dir/${m.textures[it]}") }
@@ -48,25 +68,48 @@ class MaterialRenderer(private val assets: AssetManager) {
     } catch (e: Exception) { unload(); throw if (e is MaterialException) e else MaterialException("${m.id}: ${e.message}") }
   }
 
+  private fun surfLib() = lib0 ?: text("$dir0/surface.glsl").also { lib0 = it; main0 = text("$dir0/surface_main.glsl") }
+  private fun surfMain() = main0
+
+  /** True when [m] has a surface variant that compiled (or can still be tried). Never throws: a failed surface compile keeps the look on its legacy shader. */
+  fun surfaceAvailable() = material?.surface != null && surfUnitsOk && !surfFailed
+
+  private fun surfaceChain(): List<Pass>? {
+    val m = material ?: return null
+    val f = m.surface ?: return null
+    var sp = surfPass
+    if (sp == null) {
+      try {
+        val src = text("$dir0/$f")
+        sp = Pass(program(MaterialShaderSource.surfaceFragment(common0, surfLib(), src, surfMain(), true, highp0), f), passes.last().scale, passes.last().grid)
+        surfPass = sp
+      } catch (e: Exception) { surfFailed = true; android.util.Log.w("LBF", "surface variant ${m.id} unavailable: ${e.message}"); return null }
+    }
+    return passes.dropLast(1) + sp
+  }
+
   fun unload() {
-    for (p in passes + listOfNotNull(mix)) { glDeleteProgram(p.prog); freeTarget(p) }
+    for (p in passes + listOfNotNull(mix, surfPass)) { glDeleteProgram(p.prog); freeTarget(p) }
     mix = null
     if (texIds.isNotEmpty()) glDeleteTextures(texIds.size, texIds, 0)
-    passes = emptyList(); texIds = IntArray(0); material = null
+    passes = emptyList(); texIds = IntArray(0); material = null; surfPass = null; lib0 = null
   }
 
   /** GL context or output size changed: old objects are gone / wrong size; recompile happens via the next [load]. */
-  fun contextLost() { mix = null; passes = emptyList(); texIds = IntArray(0); material = null }
+  fun contextLost() { mix = null; passes = emptyList(); texIds = IntArray(0); material = null; surfPass = null; lib0 = null }
 
   /** Run the chain on the held pose [src] (w x h); returns the final pass texture (the held material texture). */
-  fun render(src: Int, w: Int, h: Int, seed: Float, amt: Float = MaterialAmt.DEFAULT): Int {
+  fun render(src: Int, w: Int, h: Int, seed: Float, amt: Float = MaterialAmt.DEFAULT, surf: SurfaceInput? = null): Int {
     val m = material ?: throw MaterialException("no material loaded")
+    // Surface variant only when the caller has live depth AND this look has one that compiled; otherwise today's shaders, untouched.
+    val chain = if (surf != null) surfaceChain() ?: passes else passes
+    val useSurf = chain !== passes
     srcW = w; srcH = h
     glDisable(GL_BLEND) // pass outputs are plain RGBA8 (alpha may carry a feature layer): never blend / premultiply
     val cell = m.cell?.let { MaterialGrid.cellPx(it.first, minOf(w, h)) to MaterialGrid.cellPx(it.second, minOf(w, h)) }
     val gridW = cell?.let { MaterialGrid.count(w, it.first) } ?: 0
     val gridH = cell?.let { MaterialGrid.count(h, it.second) } ?: 0
-    for ((i, p) in passes.withIndex()) {
+    for ((i, p) in chain.withIndex()) {
       if (cell != null && p.grid) ensureTarget(p, gridW, gridH)
       else ensureTarget(p, maxOf(1, (w * p.scale).toInt()), maxOf(1, (h * p.scale).toInt()))
       glBindFramebuffer(GL_FRAMEBUFFER, p.fbo)
@@ -76,7 +119,7 @@ class MaterialRenderer(private val assets: AssetManager) {
       glVertexAttribPointer(aPos, 2, GL_FLOAT, false, 0, quad)
       glEnableVertexAttribArray(aPos)
       bind(p, "uSrc", 0, src)
-      for (k in 0 until i.coerceAtMost(4)) bind(p, "uPass$k", PASS_UNIT0 + k, passes[k].tex)
+      for (k in 0 until i.coerceAtMost(4)) bind(p, "uPass$k", PASS_UNIT0 + k, chain[k].tex)
       // uTex0 used unit 4 before 0.11.1 and clobbered uPass3: clay/felt/watercolor rendered their grain texture, not the camera
       for (k in texIds.indices.take(4)) bind(p, "uTex$k", TEX_UNIT0 + k, texIds[k])
       glUniform2f(p.u("uTexel"), 1f / w, 1f / h)
@@ -85,10 +128,11 @@ class MaterialRenderer(private val assets: AssetManager) {
       glUniform1f(p.u("uSeed"), seed)
       if (cell != null) { glUniform2f(p.u("uCell"), cell.first.toFloat(), cell.second.toFloat()); glUniform2f(p.u("uGrid"), gridW.toFloat(), gridH.toFloat()) }
       glUniform1f(p.u("uAmt"), amt) // no-op (loc -1) unless the shader handles strength itself
+      if (useSurf && i == chain.size - 1 && surf != null) bindSurface(p, surf)
       glDrawArrays(GL_TRIANGLE_STRIP, 0, 4)
       glDisableVertexAttribArray(aPos)
     }
-    val last = passes.last()
+    val last = chain.last()
     var out = last.tex
     val x = mix
     if (x != null && MaterialAmt.needsGenericPass(amt, last.u("uAmt") >= 0)) {
@@ -110,6 +154,15 @@ class MaterialRenderer(private val assets: AssetManager) {
     val e = glGetError()
     if (e != GL_NO_ERROR) throw MaterialException("${m.id}: GL error 0x${Integer.toHexString(e)}")
     return out
+  }
+
+  /** Phase 4 inputs (docs/MATERIALS_CONTRACT.md section 5). uDepth sits on [DEPTH_UNIT], which no pass or texture ever uses. */
+  private fun bindSurface(p: Pass, s: SurfaceInput) {
+    bind(p, "uDepth", DEPTH_UNIT, s.depthTex)
+    glUniform4f(p.u("uK"), s.fx, s.fy, s.cx, s.cy)
+    glUniform2f(p.u("uDepthSize"), s.w.toFloat(), s.h.toFloat())
+    glUniform3f(p.u("uUp"), s.up[0], s.up[1], s.up[2])
+    glUniform1f(p.u("uZf"), s.focusM)
   }
 
   private fun bind(p: Pass, name: String, unit: Int, tex: Int) {

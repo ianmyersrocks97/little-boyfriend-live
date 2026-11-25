@@ -3,7 +3,9 @@ package com.mominc.lbf
 import org.json.JSONObject
 
 /** One shader pass of a material (docs/MATERIALS_CONTRACT.md section 3). [scale] = output size relative to the held pose. */
-data class MaterialPass(val frag: String, val scale: Float, /** Renders at the material's character-cell grid (see [MaterialGrid]) instead of [scale]. */ val grid: Boolean = false)
+data class MaterialPass(val frag: String, val scale: Float, /** Renders at the material's character-cell grid (see [MaterialGrid]) instead of [scale]. */ val grid: Boolean = false,
+  /** Dual shader (Phase 4 new looks): assembled with surface.glsl + surface_main.glsl and `LBF_SURFACE 0` in legacy mode, so it also runs without depth. */
+  val surf: Boolean = false)
 
 data class Material(
   val id: String, val name: String, val status: String,
@@ -12,6 +14,8 @@ data class Material(
   val dir: String = MaterialRegistry.DIR,
   /** Optional character cell (w, h) in px at a 1080 short edge; gives every pass uCell / uGrid and lets `grid` passes run at cell resolution. */
   val cell: Pair<Int, Int>? = null,
+  /** Phase 4: fragment that replaces the LAST pass when surface inputs are live (flag + depth). null = no surface variant, legacy always. */
+  val surface: String? = null,
 ) {
   val isOriginal get() = id == MaterialRegistry.ORIGINAL
 }
@@ -55,7 +59,7 @@ class MaterialRegistry(val materials: List<Material>) {
         for (j in 0 until (pa?.length() ?: 0)) {
           val p = pa!!.optJSONObject(j) ?: continue
           val frag = p.optString("frag", "")
-          if (frag.isNotEmpty()) passes.add(MaterialPass(frag, p.optDouble("scale", 1.0).toFloat().coerceIn(0.125f, 1f), p.optBoolean("grid", false)))
+          if (frag.isNotEmpty()) passes.add(MaterialPass(frag, p.optDouble("scale", 1.0).toFloat().coerceIn(0.125f, 1f), p.optBoolean("grid", false), p.optBoolean("surf", false)))
         }
         val tex = ArrayList<String>()
         val ta = m.optJSONArray("textures")
@@ -66,7 +70,7 @@ class MaterialRegistry(val materials: List<Material>) {
         }
         val ce = m.optJSONArray("cell")
         val cell = if (ce != null && ce.length() == 2 && ce.optInt(0) > 0 && ce.optInt(1) > 0) ce.getInt(0) to ce.getInt(1) else null
-        out.add(Material(id, m.optString("name", id), m.optString("status", "candidate"), passes, tex, dir, cell))
+        out.add(Material(id, m.optString("name", id), m.optString("status", "candidate"), passes, tex, dir, cell, m.optString("surface", "").ifEmpty { null }))
       }
       MaterialRegistry(out)
     }.getOrDefault(EMPTY)
@@ -101,6 +105,14 @@ object MaterialShaderSource {
   /** [highp] = fragment highp supported; passes opening with `precision highp float;` are downgraded to mediump otherwise (contract fallback). */
   fun fragment(common: String, pass: String, highp: Boolean = true) =
     PRECISION + common + '\n' + if (highp) pass else pass.replace("precision highp float;", "precision mediump float;")
+
+  /**
+   * Phase 4 assembly: `precision + #define LBF_SURFACE n + common + surface.glsl + pass + surface_main.glsl`. Only surface variants and dual (`surf`) passes use it;
+   * every legacy pass keeps [fragment] byte-for-byte. [surfaceOn] = depth inputs are bound (uDepth, uK, ...); off = the same look in screen space.
+   */
+  fun surfaceFragment(common: String, lib: String, pass: String, main: String, surfaceOn: Boolean, highp: Boolean = true) =
+    PRECISION + "#define LBF_SURFACE ${if (surfaceOn) 1 else 0}\n" + common + '\n' + lib + '\n' +
+      (if (highp) pass else pass.replace("precision highp float;", "precision mediump float;")) + '\n' + main
 }
 
 /**

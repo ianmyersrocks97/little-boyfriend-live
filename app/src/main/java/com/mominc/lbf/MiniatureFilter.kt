@@ -123,6 +123,8 @@ class MiniatureFilter : BaseFilterRender() {
   private var lastMetaNs = 0L
   private var liveSinceMs = -1L
   private var depthActive = false
+  /** Phase 4: depth is live for materials (flag + surfaceMaterials + tier >= Q1 + fresh depth). Independent of depthFocus. */
+  private var surfLive = false
   private var stageInit: SceneStage? = null
   private var dGlReady = false; private var dGlFailed = false
   private lateinit var compositeD: Prog
@@ -222,8 +224,15 @@ class MiniatureFilter : BaseFilterRender() {
       }
       if (dOn) readFocus(depthTex, nowMs, p)
     }
-    // Materials never see the depth alpha (some feed alpha into later passes): hand them an opaque copy.
-    if (runMaterial) srcTex = runMaterial(if (dOn && opaqueGl()) opaqueCopy(srcTex) else srcTex)
+    // Materials never see the depth alpha (some feed alpha into later passes): hand them an opaque copy. Surface variants additionally get the
+    // held depth texture + intrinsics (Phase 4); flag off / no live depth = null = today's shaders byte-for-byte.
+    if (runMaterial) {
+      val m = FrameMetaBox.latest
+      var surf = if (persp && surfLive && m != null) SurfaceMath.fromMeta(m, depthTex, width, height, focusMeters) else null
+      val opaqueIn = (dOn || surf != null) && opaqueGl()
+      if (!opaqueIn) surf = null // surface shaders read depth from the held alpha; without the opaque colour copy they stay legacy
+      srcTex = runMaterial(if (opaqueIn) opaqueCopy(srcTex) else srcTex, surf)
+    }
 
     val out = getRenderHandler().fboId[0]
     if (dbg != DebugView.OFF) {
@@ -287,10 +296,10 @@ class MiniatureFilter : BaseFilterRender() {
     } catch (e: Exception) { failMaterial(m, e) }
   }
 
-  private fun runMaterial(src: Int): Int {
+  private fun runMaterial(src: Int, surf: SurfaceInput? = null): Int {
     val r = renderer ?: return src
     val id = materialActive
-    return try { r.render(src, width, height, ((frameId * 0.6180339887) % 1.0).toFloat(), appliedAmt) }
+    return try { r.render(src, width, height, ((frameId * 0.6180339887) % 1.0).toFloat(), appliedAmt, surf) }
     catch (e: Exception) { failMaterial(materialRegistry.resolve(id, materialDebug), e); src }
   }
 
@@ -305,7 +314,7 @@ class MiniatureFilter : BaseFilterRender() {
   /** Q0/Q1 controller, once per output tick. Flag off: nothing but a cheap reset. */
   private fun updateQuality(nowNs: Long, flagOn: Boolean) {
     if (!flagOn) {
-      if (qualityTier != Quality.Q0 || depthActive) { quality.reset(); qualityTier = Quality.Q0; depthActive = false; liveSinceMs = -1; focusTracker.reset(); focusMeters = Float.NaN; depthNote = "" }
+      if (qualityTier != Quality.Q0 || depthActive || surfLive) { quality.reset(); qualityTier = Quality.Q0; depthActive = false; surfLive = false; liveSinceMs = -1; focusTracker.reset(); focusMeters = Float.NaN; depthNote = "" }
       return
     }
     val meta = FrameMetaBox.latest
@@ -321,6 +330,8 @@ class MiniatureFilter : BaseFilterRender() {
     if (!on) { liveSinceMs = -1; focusTracker.reset(); focusMeters = Float.NaN }
     if (on != depthActive) needsRender = true // re-render the held pose once so the held image matches the new tier
     depthActive = on
+    val sl = tier >= Quality.Q1 && PerspectiveFlags.surfaceMaterials && live
+    if (sl != surfLive) { surfLive = sl; if (materialActive != MaterialRegistry.ORIGINAL) needsRender = true } // re-render the held pose once with/without surface mapping
     depthNote = when {
       meta == null -> "no ARCore frames"
       !fresh -> "ARCore frames stalled"

@@ -10,11 +10,13 @@ H.loadLib = async () => {
   const reg = JSON.parse(await txt(LIB + 'materials.json'));
   const common = await txt(LIB + 'common.glsl');
   const frags = {};
-  for (const m of reg.materials) for (const p of m.passes) if (!frags[p.frag]) frags[p.frag] = await txt(LIB + p.frag);
+  for (const m of reg.materials) for (const p of m.passes.concat(m.surface ? [{frag: m.surface}] : [])) if (!frags[p.frag]) frags[p.frag] = await txt(LIB + p.frag);
+  // Phase 4: surface libs, assembled exactly like MaterialShaderSource.surfaceFragment
+  const opt = u => txt(u).catch(() => ''), sLib = await opt(LIB + 'surface.glsl'), sMain = await opt(LIB + 'surface_main.glsl'); // absent on pre-Phase-4 libs
   const texFiles = new Set(reg.materials.flatMap(m => m.textures || []));
   const imgs = {};
   for (const f of texFiles) imgs[f] = await new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = () => rej(new Error(f)); i.src = LIB + f; });
-  lib = {reg, common, frags, imgs};
+  lib = {reg, common, frags, imgs, sLib, sMain};
   return reg;
 };
 
@@ -38,9 +40,12 @@ class R {
     const ok = gl.getShaderParameter(sh, gl.COMPILE_STATUS);
     return {sh, ok, log: ok ? '' : gl.getShaderInfoLog(sh)};
   }
-  prog(frag) {
-    if (this.progs.has(frag)) return this.progs.get(frag);
-    const gl = this.gl, fs = this.shader(gl.FRAGMENT_SHADER, PREC + lib.common + '\n' + lib.frags[frag]);
+  // mode: undefined = legacy (byte-identical assembly); 'dual' = LBF_SURFACE 0; 'surf' = LBF_SURFACE 1
+  prog(frag, mode) {
+    const key = frag + '|' + (mode || '');
+    if (this.progs.has(key)) return this.progs.get(key);
+    const gl = this.gl, src = mode ? PREC + '#define LBF_SURFACE ' + (mode === 'surf' ? 1 : 0) + '\n' + lib.common + '\n' + lib.sLib + '\n' + lib.frags[frag] + '\n' + lib.sMain : PREC + lib.common + '\n' + lib.frags[frag];
+    const fs = this.shader(gl.FRAGMENT_SHADER, src);
     let res = {ok: false, log: fs.log, frag};
     if (fs.ok) {
       const p = gl.createProgram(); gl.attachShader(p, this.vs); gl.attachShader(p, fs.sh);
@@ -48,7 +53,7 @@ class R {
       if (gl.getProgramParameter(p, gl.LINK_STATUS)) res = {ok: true, p, log: '', frag, loc: {}};
       else res.log = 'link: ' + gl.getProgramInfoLog(p);
     }
-    this.progs.set(frag, res); return res;
+    this.progs.set(key, res); return res;
   }
   loadTex(name) {
     if (this.texs.has(name)) return this.texs.get(name);
@@ -85,8 +90,18 @@ class R {
     for (const [p, v] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, p, v);
     this.srcSize = [w, h];
   }
+  // Phase 4 fixtures: RGB (alpha forced 255) = colour source, RGBA with the depth code in alpha = depth texture. rgba = Uint8Array w*h*4, row 0 = bottom.
+  setSourceRaw(rgba, w, h) {
+    const gl = this.gl, up = (t, d) => { gl.activeTexture(gl.TEXTURE15); gl.bindTexture(gl.TEXTURE_2D, t); gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false); gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, d);
+      for (const [pp, v] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, pp, v); };
+    if (!this.src) this.src = gl.createTexture();
+    if (!this.dep) this.dep = gl.createTexture();
+    const opaque = new Uint8Array(rgba); for (let i = 3; i < opaque.length; i += 4) opaque[i] = 255;
+    up(this.src, opaque); up(this.dep, rgba); this.srcSize = [w, h];
+  }
   // returns {tex, fbo, w, h} of the held material texture. 'original' returns the source untouched (no pass, no copy).
-  run(mat, outW, outH, seed = 0.37) {
+  run(mat, outW, outH, seed = 0.37, surf = null) {
     const gl = this.gl, m = lib.reg.materials.find(x => x.id === mat);
     if (!m.passes.length) return {tex: this.src, fbo: null, w: outW, h: outH};
     gl.bindBuffer(gl.ARRAY_BUFFER, this.buf); gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
@@ -95,7 +110,8 @@ class R {
     const sh = Math.min(outW, outH), cpx = m.cell ? m.cell.map(c => Math.max(4, Math.round(c * sh / 1080))) : null;
     const grid = cpx ? [Math.ceil(outW / cpx[0]), Math.ceil(outH / cpx[1])] : null;
     m.passes.forEach((ps, k) => {
-      const pr = this.prog(ps.frag); if (!pr.ok) throw new Error('compile ' + ps.frag + ': ' + pr.log);
+      const useSurf = !!(surf && m.surface && k === m.passes.length - 1);
+      const pr = useSurf ? this.prog(m.surface, 'surf') : this.prog(ps.frag, ps.surf ? 'dual' : undefined); if (!pr.ok) throw new Error('compile ' + ps.frag + ': ' + pr.log);
       const w = grid && ps.grid ? grid[0] : Math.max(1, Math.round(outW * ps.scale)), h = grid && ps.grid ? grid[1] : Math.max(1, Math.round(outH * ps.scale));
       const tg = this.target(mat + '#' + k, w, h);
       gl.bindFramebuffer(gl.FRAMEBUFFER, tg.f); gl.viewport(0, 0, w, h); gl.useProgram(pr.p);
@@ -111,6 +127,13 @@ class R {
       if ((l = u('uSeed'))) gl.uniform1f(l, seed);
       if (cpx) { if ((l = u('uCell'))) gl.uniform2f(l, cpx[0], cpx[1]); if ((l = u('uGrid'))) gl.uniform2f(l, grid[0], grid[1]); }
       if ((l = u('uAmt'))) gl.uniform1f(l, H.amt === undefined ? 1 : H.amt);
+      if (useSurf) {
+        bind(9, surf.tex, 'uDepth');
+        if ((l = u('uK'))) gl.uniform4f(l, surf.fx, surf.fy, surf.cx, surf.cy);
+        if ((l = u('uDepthSize'))) gl.uniform2f(l, outW, outH);
+        if ((l = u('uUp'))) gl.uniform3f(l, surf.up[0], surf.up[1], surf.up[2]);
+        if ((l = u('uZf'))) gl.uniform1f(l, surf.zf);
+      }
       gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
       outs.push(tg);
     });
@@ -151,13 +174,20 @@ function cover(img, w, h) {
 }
 const rs = {};
 const getR = v => rs[v] || (rs[v] = new R(v));
+H.getR = getR; H.toCanvas = o => toCanvas(o);
 H.info = () => { const r1 = getR(1), r2 = getR(2); return {renderer1: r1.renderer, renderer2: r2.renderer, timerExt1: !!r1.timer, timerExt2: !!r2.timer, maxTex: r1.gl.getParameter(r1.gl.MAX_TEXTURE_SIZE)}; };
 
 H.compileAll = () => {
   const out = {};
+  const mats = lib.reg.materials;
+  const dual = new Set(mats.flatMap(m => m.passes.filter(p => p.surf).map(p => p.frag))), surf = new Set(mats.filter(m => m.surface).map(m => m.surface));
+  const plain = new Set(mats.flatMap(m => m.passes.filter(p => !p.surf).map(p => p.frag)));
   for (const v of [1, 2]) {
     const r = new R(v); out['webgl' + v] = {};
-    for (const f of Object.keys(lib.frags)) { const p = r.prog(f); out['webgl' + v][f] = p.ok ? 'ok' : p.log; }
+    const put = (k, p) => { out['webgl' + v][k] = p.ok ? 'ok' : p.log; };
+    for (const f of plain) put(f, r.prog(f));                                   // legacy assembly of every legacy pass
+    for (const f of dual) put(f + ' [LBF_SURFACE 0]', r.prog(f, 'dual'));       // new looks in screen space
+    for (const f of surf) put(f + ' [LBF_SURFACE 1]', r.prog(f, 'surf'));       // every surface variant
   }
   return out;
 };

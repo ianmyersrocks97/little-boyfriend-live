@@ -72,3 +72,25 @@ Ceiling: 8-bit inverse depth is coarse beyond ~3 m (q = 1.5% of z per metre); up
 - Mesh edge rule also ignores steps <= 1.5 8-bit code steps (0.023 z^2), so far scenes don't shatter into holes on quantisation.
 - Stage holes that the 3x3 fill can't close keep alpha 0 (invalid) but take the original camera pixel, never black.
 - Aperture for coverage = full frame (stricter than the container interior). Feed GlassFilter's hole box if lift is too shy.
+
+## Phase 4: geometry-aware materials + textile pack (branch w/perspective-mat, base a5d594d)
+Name mapping (the plan never saw this code): Brick = Toy Bricks, Cross-hatching = Crosshatch Ink, Pencil = Pencil (graphite, NOT touched), Quilted = no such look,
+so Cross-Stitch is the quilted/stitched textile (padded cells + grooves added). Knitted / Wool Felt / Mosaic got surface variants instead of duplicates.
+- **Legacy exact.** No existing shader file, parameter or the legacy assembly changed. A surface variant replaces only the LAST pass (`"surface"` in materials.json) and is
+  chosen only when `PerspectiveFlags.enabled && surfaceMaterials` and depth is live (`surfLive`: tier >= Q1 + fresh depth, independent of depthFocus). Otherwise the registry
+  runs today's shaders byte-for-byte. Proof: tools/materials/surface_proof.mjs renders all 19 pre-existing looks x 6 fixtures with the base commit's shaders and this tree's: 114/114 FNV-identical.
+- **uDepth unit 9** (`MaterialRenderer.DEPTH_UNIT`), past pass units 1..4 and texture units 5..8, so the 0.11.0 collision class cannot recur (`unitsUsed` + test). Needs 10 units:
+  checked once per load (GL_MAX_TEXTURE_IMAGE_UNITS), else surface mapping stays off. Colour input is still the opaque copy; uDepth is the held texture (alpha = code).
+- **Mapping.** surface.glsl: decode (text-identical to DepthCodec.GLSL, tested), camera-space unprojection, normal from 4 neighbours at 7 ref px only where valid and smooth (tolerance = tilt of a ~74 deg
+  surface + two 8-bit steps), confidence = facing ratio, `pow(|N|,4)+eps` normalised triplanar weights over a GRAVITY-aligned frame (uUp from FrameMeta). Only the dominant projection is evaluated; the second
+  only inside the blend band (max 3 look evaluations, only where conf is partial). Low confidence fades to the legacy screen-space grid in the same shader. No look triplicates its fetches.
+- **Scale.** World cell size = legacy ref-px size at the focus depth (uZf = tracked focus, clamped 0.6..3.5 m, default 1.5), clamped to x0.5..x2.5 of the legacy on-screen size by proportionality
+  to z, so far surfaces degrade smoothly to screen scale (no moire) and near ones never balloon. Measured on a fronto wall at the focus depth: on-screen period 0.92..1.0 of legacy (integer-lag autocorrelation).
+- **Dual shaders** (new looks): `"surf": true` pass flag = assembled with surface.glsl + surface_main.glsl and `LBF_SURFACE 0`, so each new look also works in screen space for everyone. One small
+  `look()` per look; surface_main.glsl owns the driver (no giant branching uber-shader: one file per look).
+- **Relief** is a lit height-gradient normal term (light upper left), SREL 0.30..0.55, not mesh displacement; detail fades (`fd`) once a cell is under ~2-3 px.
+- Pencil: not retuned, no depth-aware stroke direction (risk to its look). Crosshatch: hatch layers are laid in the surface plane (stable projected anchors, angle kept on the surface); tone-adaptive direction was skipped.
+- ponytail ceilings: camera-space mapping per frame, no world anchoring (cameraToWorld is available in FrameMeta; add a uniform to anchor static scenes later); 8-bit depth terraces limit normals beyond ~3 m
+  (they fade to screen space); the surface variant compiles lazily on the first live-depth pose (one hitch, failure keeps the legacy shader and never disables the look); hard projection switch makes a ~1 px
+  mip seam inside the blend band.
+- Device behaviour UNVERIFIED. All pixel evidence is SwiftShader/WebGL on synthetic fixtures; timings are CPU wall time, not a phone GPU. Evidence: docs/evidence/perspective-materials/.

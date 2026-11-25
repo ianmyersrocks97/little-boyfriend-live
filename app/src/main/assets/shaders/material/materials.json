@@ -128,7 +128,8 @@
    "textures": [
     "textures/felt_fiber.png",
     "textures/felt_wool.png"
-   ]
+   ],
+   "surface": "felt_s.glsl"
   },
   {
    "id": "paper_cutout",
@@ -222,7 +223,8 @@
     "textures/hatch_a.png",
     "textures/hatch_b.png",
     "textures/paper_tooth.png"
-   ]
+   ],
+   "surface": "crosshatch_ink_s.glsl"
   },
   {
    "id": "watercolor",
@@ -302,7 +304,8 @@
      "scale": 1.0
     }
    ],
-   "textures": []
+   "textures": [],
+   "surface": "mosaic_tiles_s.glsl"
   },
   {
    "id": "cross_stitch",
@@ -314,7 +317,8 @@
      "scale": 1.0
     }
    ],
-   "textures": []
+   "textures": [],
+   "surface": "cross_stitch_s.glsl"
   },
   {
    "id": "knit",
@@ -326,7 +330,8 @@
      "scale": 1.0
     }
    ],
-   "textures": []
+   "textures": [],
+   "surface": "knit_s.glsl"
   },
   {
    "id": "toy_bricks",
@@ -338,7 +343,8 @@
      "scale": 1.0
     }
    ],
-   "textures": []
+   "textures": [],
+   "surface": "toy_bricks_s.glsl"
   },
   {
    "id": "wax_crayon",
@@ -411,6 +417,76 @@
    "textures": [
     "textures/atlas_ascii.png"
    ]
+  },
+  {
+   "id": "burlap",
+   "name": "Woven Burlap",
+   "status": "ship",
+   "passes": [
+    {
+     "frag": "burlap.glsl",
+     "scale": 1.0,
+     "surf": true
+    }
+   ],
+   "textures": [],
+   "surface": "burlap.glsl"
+  },
+  {
+   "id": "corduroy",
+   "name": "Corduroy",
+   "status": "ship",
+   "passes": [
+    {
+     "frag": "corduroy.glsl",
+     "scale": 1.0,
+     "surf": true
+    }
+   ],
+   "textures": [],
+   "surface": "corduroy.glsl"
+  },
+  {
+   "id": "embroidery",
+   "name": "Embroidery",
+   "status": "ship",
+   "passes": [
+    {
+     "frag": "embroidery.glsl",
+     "scale": 1.0,
+     "surf": true
+    }
+   ],
+   "textures": [],
+   "surface": "embroidery.glsl"
+  },
+  {
+   "id": "crochet",
+   "name": "Crochet",
+   "status": "ship",
+   "passes": [
+    {
+     "frag": "crochet.glsl",
+     "scale": 1.0,
+     "surf": true
+    }
+   ],
+   "textures": [],
+   "surface": "crochet.glsl"
+  },
+  {
+   "id": "cardboard",
+   "name": "Corrugated Cardboard",
+   "status": "ship",
+   "passes": [
+    {
+     "frag": "cardboard.glsl",
+     "scale": 1.0,
+     "surf": true
+    }
+   ],
+   "textures": [],
+   "surface": "cardboard.glsl"
   }
  ]
 }

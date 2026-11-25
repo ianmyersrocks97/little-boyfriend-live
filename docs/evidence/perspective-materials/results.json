@@ -1,0 +1,673 @@
+{
+ "commit": "a5d594d",
+ "base": "a5d594d",
+ "size": [
+  720,
+  1280
+ ],
+ "renderer": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)",
+ "compile": {
+  "combos": 86,
+  "failures": 0,
+  "detail": {
+   "webgl1": {
+    "base_h.glsl": "ok",
+    "base_v.glsl": "ok",
+    "anime_cel.glsl": "ok",
+    "graphite_blur2.glsl": "ok",
+    "graphite.glsl": "ok",
+    "soft_pixel.glsl": "ok",
+    "strong_h.glsl": "ok",
+    "strong_v.glsl": "ok",
+    "clay.glsl": "ok",
+    "felt.glsl": "ok",
+    "paper_cutout.glsl": "ok",
+    "printed_comic.glsl": "ok",
+    "gouache.glsl": "ok",
+    "crosshatch_ink.glsl": "ok",
+    "watercolor.glsl": "ok",
+    "kuwahara.glsl": "ok",
+    "kuwahara_oil.glsl": "ok",
+    "stained_glass.glsl": "ok",
+    "mosaic_tiles.glsl": "ok",
+    "cross_stitch.glsl": "ok",
+    "knit.glsl": "ok",
+    "toy_bricks.glsl": "ok",
+    "wax_crayon.glsl": "ok",
+    "linocut.glsl": "ok",
+    "ascii_cell.glsl": "ok",
+    "ascii_glyph.glsl": "ok",
+    "ascii_mosaic.glsl": "ok",
+    "burlap.glsl [LBF_SURFACE 0]": "ok",
+    "corduroy.glsl [LBF_SURFACE 0]": "ok",
+    "embroidery.glsl [LBF_SURFACE 0]": "ok",
+    "crochet.glsl [LBF_SURFACE 0]": "ok",
+    "cardboard.glsl [LBF_SURFACE 0]": "ok",
+    "felt_s.glsl [LBF_SURFACE 1]": "ok",
+    "crosshatch_ink_s.glsl [LBF_SURFACE 1]": "ok",
+    "mosaic_tiles_s.glsl [LBF_SURFACE 1]": "ok",
+    "cross_stitch_s.glsl [LBF_SURFACE 1]": "ok",
+    "knit_s.glsl [LBF_SURFACE 1]": "ok",
+    "toy_bricks_s.glsl [LBF_SURFACE 1]": "ok",
+    "burlap.glsl [LBF_SURFACE 1]": "ok",
+    "corduroy.glsl [LBF_SURFACE 1]": "ok",
+    "embroidery.glsl [LBF_SURFACE 1]": "ok",
+    "crochet.glsl [LBF_SURFACE 1]": "ok",
+    "cardboard.glsl [LBF_SURFACE 1]": "ok"
+   },
+   "webgl2": {
+    "base_h.glsl": "ok",
+    "base_v.glsl": "ok",
+    "anime_cel.glsl": "ok",
+    "graphite_blur2.glsl": "ok",
+    "graphite.glsl": "ok",
+    "soft_pixel.glsl": "ok",
+    "strong_h.glsl": "ok",
+    "strong_v.glsl": "ok",
+    "clay.glsl": "ok",
+    "felt.glsl": "ok",
+    "paper_cutout.glsl": "ok",
+    "printed_comic.glsl": "ok",
+    "gouache.glsl": "ok",
+    "crosshatch_ink.glsl": "ok",
+    "watercolor.glsl": "ok",
+    "kuwahara.glsl": "ok",
+    "kuwahara_oil.glsl": "ok",
+    "stained_glass.glsl": "ok",
+    "mosaic_tiles.glsl": "ok",
+    "cross_stitch.glsl": "ok",
+    "knit.glsl": "ok",
+    "toy_bricks.glsl": "ok",
+    "wax_crayon.glsl": "ok",
+    "linocut.glsl": "ok",
+    "ascii_cell.glsl": "ok",
+    "ascii_glyph.glsl": "ok",
+    "ascii_mosaic.glsl": "ok",
+    "burlap.glsl [LBF_SURFACE 0]": "ok",
+    "corduroy.glsl [LBF_SURFACE 0]": "ok",
+    "embroidery.glsl [LBF_SURFACE 0]": "ok",
+    "crochet.glsl [LBF_SURFACE 0]": "ok",
+    "cardboard.glsl [LBF_SURFACE 0]": "ok",
+    "felt_s.glsl [LBF_SURFACE 1]": "ok",
+    "crosshatch_ink_s.glsl [LBF_SURFACE 1]": "ok",
+    "mosaic_tiles_s.glsl [LBF_SURFACE 1]": "ok",
+    "cross_stitch_s.glsl [LBF_SURFACE 1]": "ok",
+    "knit_s.glsl [LBF_SURFACE 1]": "ok",
+    "toy_bricks_s.glsl [LBF_SURFACE 1]": "ok",
+    "burlap.glsl [LBF_SURFACE 1]": "ok",
+    "corduroy.glsl [LBF_SURFACE 1]": "ok",
+    "embroidery.glsl [LBF_SURFACE 1]": "ok",
+    "crochet.glsl [LBF_SURFACE 1]": "ok",
+    "cardboard.glsl [LBF_SURFACE 1]": "ok"
+   }
+  }
+ },
+ "regression": {
+  "baseCommit": "a5d594d",
+  "looks": 19,
+  "scenes": [
+   "plane",
+   "box",
+   "round",
+   "near",
+   "far",
+   "wall"
+  ],
+  "renders": 114,
+  "identical": 114,
+  "mismatches": [],
+  "hashesBase": {
+   "anime_cel": {
+    "plane": "deda8536",
+    "box": "99645c8a",
+    "round": "6259d112",
+    "near": "4a7b6d37",
+    "far": "9219d702",
+    "wall": "2ece350b"
+   },
+   "graphite": {
+    "plane": "39bf312c",
+    "box": "1d38b510",
+    "round": "f91962d5",
+    "near": "99a9fc7e",
+    "far": "5f35f006",
+    "wall": "3e6c52c3"
+   },
+   "soft_pixel": {
+    "plane": "6551bc0a",
+    "box": "a138cf8e",
+    "round": "35b9bb30",
+    "near": "aa9cace2",
+    "far": "b65d4136",
+    "wall": "9d36897b"
+   },
+   "clay": {
+    "plane": "6c77bbe8",
+    "box": "0ba20510",
+    "round": "59b77b31",
+    "near": "59fad49e",
+    "far": "e9feb72f",
+    "wall": "1e5c87c5"
+   },
+   "felt": {
+    "plane": "6a90a386",
+    "box": "eb67999b",
+    "round": "6d5a638e",
+    "near": "205a3642",
+    "far": "e3e2d340",
+    "wall": "bd92578c"
+   },
+   "paper_cutout": {
+    "plane": "1834fcc1",
+    "box": "eb647c6c",
+    "round": "da062982",
+    "near": "ab1526db",
+    "far": "e46ee2c6",
+    "wall": "8bfb465a"
+   },
+   "printed_comic": {
+    "plane": "d280279f",
+    "box": "74226573",
+    "round": "40cee3b9",
+    "near": "fdc6e5b8",
+    "far": "a2f023b4",
+    "wall": "3b5c88b5"
+   },
+   "gouache": {
+    "plane": "96b7fa99",
+    "box": "4d608a71",
+    "round": "d807d31a",
+    "near": "b3b5dc53",
+    "far": "c9cefa57",
+    "wall": "97f9290b"
+   },
+   "crosshatch_ink": {
+    "plane": "601958e2",
+    "box": "33b9ed4c",
+    "round": "8944156f",
+    "near": "bfd42587",
+    "far": "0b964350",
+    "wall": "6c391b4c"
+   },
+   "watercolor": {
+    "plane": "1f7e424d",
+    "box": "4c63a293",
+    "round": "7a5d9b89",
+    "near": "1488b8ed",
+    "far": "41922601",
+    "wall": "9a99f157"
+   },
+   "kuwahara_oil": {
+    "plane": "b3181744",
+    "box": "81e414de",
+    "round": "d8d63b87",
+    "near": "adb51d9b",
+    "far": "31f63f7b",
+    "wall": "6262f890"
+   },
+   "stained_glass": {
+    "plane": "88cc49b7",
+    "box": "a2450c14",
+    "round": "e956b51e",
+    "near": "a2409f95",
+    "far": "3b837c71",
+    "wall": "606cbfc8"
+   },
+   "mosaic_tiles": {
+    "plane": "5d625348",
+    "box": "e509c3d9",
+    "round": "4d86dc6f",
+    "near": "add91de4",
+    "far": "a2c9c6d6",
+    "wall": "cb1c0c8f"
+   },
+   "cross_stitch": {
+    "plane": "8f6e4de2",
+    "box": "b415aa53",
+    "round": "6b3bfc6c",
+    "near": "2418ec15",
+    "far": "801ec18f",
+    "wall": "da4e5768"
+   },
+   "knit": {
+    "plane": "aad84dc9",
+    "box": "2fd948c0",
+    "round": "a0c41d6c",
+    "near": "57ed58f2",
+    "far": "e1d05c9e",
+    "wall": "9e3e4cc0"
+   },
+   "toy_bricks": {
+    "plane": "967d16ac",
+    "box": "0467273b",
+    "round": "0313bec6",
+    "near": "1beb2036",
+    "far": "d7e5ed09",
+    "wall": "16ba1a0d"
+   },
+   "wax_crayon": {
+    "plane": "94c1d56f",
+    "box": "27b5d800",
+    "round": "fffe2da8",
+    "near": "9d48f3fb",
+    "far": "f3ae630e",
+    "wall": "9fa17f25"
+   },
+   "linocut": {
+    "plane": "df00c075",
+    "box": "06b30c91",
+    "round": "fb6fe546",
+    "near": "d5d35bbb",
+    "far": "7e8776e0",
+    "wall": "12fb9d5c"
+   },
+   "ascii_mosaic": {
+    "plane": "0820f48e",
+    "box": "69b4c8dc",
+    "round": "393826f9",
+    "near": "6a89ef99",
+    "far": "85b12652",
+    "wall": "85ee2dce"
+   }
+  },
+  "hashesNow": {
+   "anime_cel": {
+    "plane": "deda8536",
+    "box": "99645c8a",
+    "round": "6259d112",
+    "near": "4a7b6d37",
+    "far": "9219d702",
+    "wall": "2ece350b"
+   },
+   "graphite": {
+    "plane": "39bf312c",
+    "box": "1d38b510",
+    "round": "f91962d5",
+    "near": "99a9fc7e",
+    "far": "5f35f006",
+    "wall": "3e6c52c3"
+   },
+   "soft_pixel": {
+    "plane": "6551bc0a",
+    "box": "a138cf8e",
+    "round": "35b9bb30",
+    "near": "aa9cace2",
+    "far": "b65d4136",
+    "wall": "9d36897b"
+   },
+   "clay": {
+    "plane": "6c77bbe8",
+    "box": "0ba20510",
+    "round": "59b77b31",
+    "near": "59fad49e",
+    "far": "e9feb72f",
+    "wall": "1e5c87c5"
+   },
+   "felt": {
+    "plane": "6a90a386",
+    "box": "eb67999b",
+    "round": "6d5a638e",
+    "near": "205a3642",
+    "far": "e3e2d340",
+    "wall": "bd92578c"
+   },
+   "paper_cutout": {
+    "plane": "1834fcc1",
+    "box": "eb647c6c",
+    "round": "da062982",
+    "near": "ab1526db",
+    "far": "e46ee2c6",
+    "wall": "8bfb465a"
+   },
+   "printed_comic": {
+    "plane": "d280279f",
+    "box": "74226573",
+    "round": "40cee3b9",
+    "near": "fdc6e5b8",
+    "far": "a2f023b4",
+    "wall": "3b5c88b5"
+   },
+   "gouache": {
+    "plane": "96b7fa99",
+    "box": "4d608a71",
+    "round": "d807d31a",
+    "near": "b3b5dc53",
+    "far": "c9cefa57",
+    "wall": "97f9290b"
+   },
+   "crosshatch_ink": {
+    "plane": "601958e2",
+    "box": "33b9ed4c",
+    "round": "8944156f",
+    "near": "bfd42587",
+    "far": "0b964350",
+    "wall": "6c391b4c"
+   },
+   "watercolor": {
+    "plane": "1f7e424d",
+    "box": "4c63a293",
+    "round": "7a5d9b89",
+    "near": "1488b8ed",
+    "far": "41922601",
+    "wall": "9a99f157"
+   },
+   "kuwahara_oil": {
+    "plane": "b3181744",
+    "box": "81e414de",
+    "round": "d8d63b87",
+    "near": "adb51d9b",
+    "far": "31f63f7b",
+    "wall": "6262f890"
+   },
+   "stained_glass": {
+    "plane": "88cc49b7",
+    "box": "a2450c14",
+    "round": "e956b51e",
+    "near": "a2409f95",
+    "far": "3b837c71",
+    "wall": "606cbfc8"
+   },
+   "mosaic_tiles": {
+    "plane": "5d625348",
+    "box": "e509c3d9",
+    "round": "4d86dc6f",
+    "near": "add91de4",
+    "far": "a2c9c6d6",
+    "wall": "cb1c0c8f"
+   },
+   "cross_stitch": {
+    "plane": "8f6e4de2",
+    "box": "b415aa53",
+    "round": "6b3bfc6c",
+    "near": "2418ec15",
+    "far": "801ec18f",
+    "wall": "da4e5768"
+   },
+   "knit": {
+    "plane": "aad84dc9",
+    "box": "2fd948c0",
+    "round": "a0c41d6c",
+    "near": "57ed58f2",
+    "far": "e1d05c9e",
+    "wall": "9e3e4cc0"
+   },
+   "toy_bricks": {
+    "plane": "967d16ac",
+    "box": "0467273b",
+    "round": "0313bec6",
+    "near": "1beb2036",
+    "far": "d7e5ed09",
+    "wall": "16ba1a0d"
+   },
+   "wax_crayon": {
+    "plane": "94c1d56f",
+    "box": "27b5d800",
+    "round": "fffe2da8",
+    "near": "9d48f3fb",
+    "far": "f3ae630e",
+    "wall": "9fa17f25"
+   },
+   "linocut": {
+    "plane": "df00c075",
+    "box": "06b30c91",
+    "round": "fb6fe546",
+    "near": "d5d35bbb",
+    "far": "7e8776e0",
+    "wall": "12fb9d5c"
+   },
+   "ascii_mosaic": {
+    "plane": "0820f48e",
+    "box": "69b4c8dc",
+    "round": "393826f9",
+    "near": "6a89ef99",
+    "far": "85b12652",
+    "wall": "85ee2dce"
+   }
+  },
+  "note": "flag-off = legacy assembly (PRECISION + common + pass) of every pre-existing look; FNV-1a of the 720x1280 RGBA readback, base commit vs this tree"
+ },
+ "scale": {
+  "felt": {
+   "note": "not periodic (texture-driven), no cell period to compare",
+   "corr": [
+    0.292,
+    0.153
+   ]
+  },
+  "crosshatch_ink": {
+   "note": "not periodic (texture-driven), no cell period to compare",
+   "corr": [
+    0.294,
+    0.317
+   ]
+  },
+  "mosaic_tiles": {
+   "legacyPeriodPx": 17,
+   "surfacePeriodPx": 17,
+   "ratio": 1,
+   "corr": [
+    0.973,
+    0.982
+   ]
+  },
+  "cross_stitch": {
+   "legacyPeriodPx": 9,
+   "surfacePeriodPx": 9,
+   "ratio": 1,
+   "corr": [
+    0.998,
+    0.996
+   ]
+  },
+  "knit": {
+   "legacyPeriodPx": 19,
+   "surfacePeriodPx": 18,
+   "ratio": 0.95,
+   "corr": [
+    0.999,
+    0.995
+   ]
+  },
+  "toy_bricks": {
+   "legacyPeriodPx": 13,
+   "surfacePeriodPx": 12,
+   "ratio": 0.92,
+   "corr": [
+    0.994,
+    0.989
+   ]
+  },
+  "burlap": {
+   "legacyPeriodPx": 9,
+   "surfacePeriodPx": 9,
+   "ratio": 1,
+   "corr": [
+    0.996,
+    0.991
+   ]
+  },
+  "corduroy": {
+   "legacyPeriodPx": 15,
+   "surfacePeriodPx": 14,
+   "ratio": 0.93,
+   "corr": [
+    0.999,
+    0.995
+   ]
+  },
+  "embroidery": {
+   "legacyPeriodPx": 16,
+   "surfacePeriodPx": 16,
+   "ratio": 1,
+   "corr": [
+    0.999,
+    0.998
+   ]
+  },
+  "crochet": {
+   "legacyPeriodPx": 10,
+   "surfacePeriodPx": 10,
+   "ratio": 1,
+   "corr": [
+    0.997,
+    0.991
+   ]
+  },
+  "cardboard": {
+   "legacyPeriodPx": 13,
+   "surfacePeriodPx": 13,
+   "ratio": 1,
+   "corr": [
+    0.999,
+    0.997
+   ]
+  }
+ },
+ "diff": {
+  "felt": {
+   "plane": 4.12,
+   "box": 4.03,
+   "round": 3.98,
+   "near": 6.11,
+   "far": 1.99,
+   "wall": 5.06
+  },
+  "crosshatch_ink": {
+   "plane": 34.42,
+   "box": 36.04,
+   "round": 33.21,
+   "near": 28.14,
+   "far": 11.13,
+   "wall": 46.43
+  },
+  "mosaic_tiles": {
+   "plane": 19.17,
+   "box": 20.91,
+   "round": 21.17,
+   "near": 30.78,
+   "far": 14.54,
+   "wall": 22.62
+  },
+  "cross_stitch": {
+   "plane": 33.77,
+   "box": 35.68,
+   "round": 35.69,
+   "near": 37.54,
+   "far": 23.45,
+   "wall": 39.99
+  },
+  "knit": {
+   "plane": 23.55,
+   "box": 22.49,
+   "round": 22.71,
+   "near": 33.69,
+   "far": 16.7,
+   "wall": 27.09
+  },
+  "toy_bricks": {
+   "plane": 16.48,
+   "box": 16.61,
+   "round": 17.02,
+   "near": 23.47,
+   "far": 14.05,
+   "wall": 18.85
+  },
+  "burlap": {
+   "plane": 20.83,
+   "box": 20.39,
+   "round": 20.68,
+   "near": 28.96,
+   "far": 10.62,
+   "wall": 24.84
+  },
+  "corduroy": {
+   "plane": 13.92,
+   "box": 13.97,
+   "round": 13.95,
+   "near": 21.63,
+   "far": 7.43,
+   "wall": 20.38
+  },
+  "embroidery": {
+   "plane": 36.23,
+   "box": 36.74,
+   "round": 36.13,
+   "near": 42.31,
+   "far": 16.12,
+   "wall": 49.11
+  },
+  "crochet": {
+   "plane": 23.46,
+   "box": 23.53,
+   "round": 23.68,
+   "near": 33.51,
+   "far": 12.52,
+   "wall": 27.38
+  },
+  "cardboard": {
+   "plane": 11.07,
+   "box": 10.51,
+   "round": 10.83,
+   "near": 15.98,
+   "far": 5.65,
+   "wall": 12.13
+  }
+ },
+ "timing": {
+  "felt": {
+   "legacyMs": 91.9,
+   "surfaceMs": 160.1,
+   "note": "SwiftShader CPU wall time at 720x1280, NOT a phone GPU number"
+  },
+  "crosshatch_ink": {
+   "legacyMs": 57.2,
+   "surfaceMs": 98.9,
+   "note": "SwiftShader CPU wall time at 720x1280, NOT a phone GPU number"
+  },
+  "mosaic_tiles": {
+   "legacyMs": 14.3,
+   "surfaceMs": 79.5,
+   "note": "SwiftShader CPU wall time at 720x1280, NOT a phone GPU number"
+  },
+  "cross_stitch": {
+   "legacyMs": 12.4,
+   "surfaceMs": 73.1,
+   "note": "SwiftShader CPU wall time at 720x1280, NOT a phone GPU number"
+  },
+  "knit": {
+   "legacyMs": 16.9,
+   "surfaceMs": 82.2,
+   "note": "SwiftShader CPU wall time at 720x1280, NOT a phone GPU number"
+  },
+  "toy_bricks": {
+   "legacyMs": 11.6,
+   "surfaceMs": 70.2,
+   "note": "SwiftShader CPU wall time at 720x1280, NOT a phone GPU number"
+  },
+  "burlap": {
+   "legacyMs": 10,
+   "surfaceMs": 53.2,
+   "note": "SwiftShader CPU wall time at 720x1280, NOT a phone GPU number"
+  },
+  "corduroy": {
+   "legacyMs": 9.7,
+   "surfaceMs": 51.4,
+   "note": "SwiftShader CPU wall time at 720x1280, NOT a phone GPU number"
+  },
+  "embroidery": {
+   "legacyMs": 17.7,
+   "surfaceMs": 71.2,
+   "note": "SwiftShader CPU wall time at 720x1280, NOT a phone GPU number"
+  },
+  "crochet": {
+   "legacyMs": 8.5,
+   "surfaceMs": 58.8,
+   "note": "SwiftShader CPU wall time at 720x1280, NOT a phone GPU number"
+  },
+  "cardboard": {
+   "legacyMs": 9.8,
+   "surfaceMs": 53.7,
+   "note": "SwiftShader CPU wall time at 720x1280, NOT a phone GPU number"
+  }
+ }
+}

@@ -58,3 +58,19 @@ Pass N sees `uSrc` and `uPass0..uPass(N-1)`. Last pass output = held material te
 - Order: held camera pose -> material -> existing miniature tilt-shift -> glass/frame/container/optics -> finish (grain etc.). Frame art, rim, walls, shadows, Coach housing are never material-filtered.
 - Switching material re-renders the current held pose immediately without advancing motion. Unknown/missing id -> `original`. A shader that fails to compile -> that material is disabled, camera stays on `original`, small status text. Never a black frame.
 - One `Material` item in the existing gear/settings menu opening a list (Original + shipped materials). Persist only the chosen id. Default stays `original`. No sliders.
+
+## 5. Surface inputs (Phase 4, Miniature Perspective; opt-in)
+A material may declare `"surface": "<frag>"` in materials.json. That fragment replaces its LAST pass only when `PerspectiveFlags.enabled && surfaceMaterials` and depth is live for the frame; otherwise the
+legacy passes run untouched. A pass with `"surf": true` is a dual shader (always assembled with the surface libs; `LBF_SURFACE 0` in screen space). Assembly:
+`precision + #define LBF_SURFACE n + common.glsl + surface.glsl + pass + surface_main.glsl` (legacy passes keep `precision + common + pass`). The pass supplies
+`const vec2 SCELL; const float SREL; vec3 look(vec2 p, vec2 cuv, vec2 q, float aa, out vec2 dh)`; surface_main.glsl is the driver (triplanar, confidence fade, relief).
+Extra uniforms on surface variants only:
+| Uniform | Meaning |
+|---|---|
+| `sampler2D uDepth` | held pose texture, ALPHA = DepthCodec code, texture unit 9 (`MaterialRenderer.DEPTH_UNIT`; passes use 1..4, textures 5..8) |
+| `vec4 uK` | fx, fy, cx, cy in px of the held pose, GL bottom-left origin (FrameMeta, rescaled to the texture) |
+| `vec2 uDepthSize` | held pose size in px |
+| `vec3 uUp` | world up in the camera frame (gravity-aligned pattern axes) |
+| `float uZf` | focus depth in m: pattern scale equals the legacy on-screen scale at this depth |
+Rules: depth decode is `DepthCodec.GLSL` verbatim; every surface variant must fall back to its screen-space look where `gConf` is low; texture fetches stay bounded; 10 texture units needed (else legacy).
+Looks added: Woven Burlap, Corduroy, Embroidery, Crochet, Corrugated Cardboard (dual); surface variants for Toy Bricks, Cross-Stitch, Crosshatch Ink, Knitted, Wool Felt (needle felt), Mosaic.
