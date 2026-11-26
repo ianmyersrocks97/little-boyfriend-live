@@ -199,7 +199,7 @@ class MainActivity : Activity(), ConnectChecker {
 
   override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
     if (grantResults.isNotEmpty() && grantResults.all { it == PackageManager.PERMISSION_GRANTED }) setupStream()
-    else status.text = "Camera + microphone permission needed. Grant in Settings › Apps › Little Boyfriend."
+    else status.text = "Camera + microphone permission needed. Grant in Settings › Apps › MOM's: Little Boyfriend LIVE."
   }
 
   // ------------------------------------------------------------------ stream / camera
@@ -590,7 +590,21 @@ class MainActivity : Activity(), ConnectChecker {
       wi
     }
     setContentView(root)
+
+    // MOM's suite self-update: non-blocking banner; download/install only after the user taps it; never while recording/streaming/exporting.
+    val banner = TextView(this).apply {
+      setTextColor(Color.WHITE); textSize = 13f; setBackgroundColor(0xE6573F6B.toInt()); setPadding(dp(12), dp(10), dp(12), dp(10)); gravity = Gravity.CENTER
+      visibility = View.GONE
+    }
+    root.addView(banner, FrameLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT, Gravity.TOP).apply { topMargin = dp(48) })
+    updater = ReleaseUpdater(this, isBusy = ::updateBlocked,
+      onOffer = { e -> banner.text = "Update available (v${e.versionName}) - tap to update"; banner.visibility = View.VISIBLE; banner.setOnClickListener { updater.install() } },
+      onMessage = { m -> banner.text = m; banner.visibility = View.VISIBLE })
   }
+
+  private lateinit var updater: ReleaseUpdater
+  /** True while recording, live (incl. connecting/reconnecting) or exporting: the updater must not prompt or install. */
+  private fun updateBlocked() = stream?.let { it.isRecording || it.isStreaming } == true || (net != Net.IDLE && net != Net.ERROR) || export.busy
 
   private fun matIdx(id: String) = MaterialColor.clamp(id, prefs.getInt(MaterialColor.prefKey(id), 0))
   // ---- Material Worlds: one Material item (Scene tab) -> list. Only the chosen id is persisted; default Original.
@@ -1032,6 +1046,7 @@ class MainActivity : Activity(), ConnectChecker {
     super.onPause()
     frameUi.setAnimating(false)
     if (::universe.isInitialized) universe.pauseWeb()
+    if (::updater.isInitialized) updater.onPause()
     vf.stop()
     // MVP: visible-activity only. Never keep capturing in the background.
     stream?.let { if (it.isRecording) toggleRecord() }
@@ -1041,6 +1056,7 @@ class MainActivity : Activity(), ConnectChecker {
   override fun onResume() {
     super.onResume()
     vf.start()
+    if (::updater.isInitialized) updater.onResume()
     if (::universe.isInitialized && !gallery.isOpen) universe.resumeWeb(false)
     if (::frameUi.isInitialized) frameUi.setAnimating(true)
   }
