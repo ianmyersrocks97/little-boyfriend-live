@@ -1,0 +1,321 @@
+{
+  "renderer": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)",
+  "size": [
+    360,
+    640
+  ],
+  "fovDeg": 40,
+  "cap15Deg": 15,
+  "cases": {
+    "A": {
+      "pivotDepthM": 0.701,
+      "lifts": {
+        "0deg": {
+          "appliedDeg": 0,
+          "meanAbsDiffVsIdentity": 0,
+          "coverageNoCrop": 0.9957,
+          "coverageCropped": 0.9957,
+          "cropZoom": 1,
+          "lowres64NoCrop": 0.9999,
+          "lowres64Cropped": 0.9999,
+          "pivotDotShiftPx": 0
+        },
+        "5deg": {
+          "appliedDeg": 5,
+          "meanAbsDiffVsIdentity": 35.68,
+          "coverageNoCrop": 0.9912,
+          "coverageCropped": 1,
+          "cropZoom": 1.046,
+          "lowres64NoCrop": 0.9901,
+          "lowres64Cropped": 1,
+          "pivotDotShiftPx": 0.1
+        },
+        "15deg": {
+          "appliedDeg": 15,
+          "meanAbsDiffVsIdentity": 49.92,
+          "coverageNoCrop": 0.9782,
+          "coverageCropped": 1,
+          "cropZoom": 1.144,
+          "lowres64NoCrop": 0.9789,
+          "lowres64Cropped": 1,
+          "pivotDotShiftPx": 0.26
+        }
+      }
+    },
+    "B": {
+      "pivotDepthM": 0.701,
+      "lifts": {
+        "0deg": {
+          "appliedDeg": 0,
+          "meanAbsDiffVsIdentity": 0,
+          "coverageNoCrop": 0.9643,
+          "coverageCropped": 0.9643,
+          "cropZoom": 1,
+          "lowres64NoCrop": 0.9735,
+          "lowres64Cropped": 0.9735,
+          "boxTopShiftPx": {
+            "measured": {
+              "dx": 0.32,
+              "dy": -3.82
+            },
+            "analytic": {
+              "dx": 0,
+              "dy": 0
+            }
+          },
+          "boxTopErrPx": 3.83,
+          "boxTopVsTruthPx": 0,
+          "pivotDotShiftPx": 0
+        },
+        "5deg": {
+          "appliedDeg": 5,
+          "meanAbsDiffVsIdentity": 25.66,
+          "coverageNoCrop": 0.9331,
+          "coverageCropped": 0.9414,
+          "cropZoom": 1.046,
+          "lowres64NoCrop": 0.9302,
+          "lowres64Cropped": 0.9419,
+          "boxTopShiftPx": {
+            "measured": {
+              "dx": 0.4,
+              "dy": 13.59
+            },
+            "analytic": {
+              "dx": 0,
+              "dy": 19.13
+            }
+          },
+          "boxTopErrPx": 5.55,
+          "boxTopVsTruthPx": 0.42,
+          "pivotDotShiftPx": 0.1
+        },
+        "15deg": {
+          "appliedDeg": 15,
+          "meanAbsDiffVsIdentity": 45.9,
+          "coverageNoCrop": 0.9479,
+          "coverageCropped": 0.976,
+          "cropZoom": 1.144,
+          "lowres64NoCrop": 0.9511,
+          "lowres64Cropped": 0.9748,
+          "boxTopShiftPx": {
+            "measured": {
+              "dx": 0.47,
+              "dy": 45.77
+            },
+            "analytic": {
+              "dx": 0,
+              "dy": 55.22
+            }
+          },
+          "boxTopErrPx": 9.46,
+          "boxTopVsTruthPx": 3.24,
+          "pivotDotShiftPx": 0.26
+        }
+      }
+    },
+    "C": {
+      "pivotDepthM": 2.03,
+      "lifts": {
+        "0deg": {
+          "appliedDeg": 0,
+          "meanAbsDiffVsIdentity": 0,
+          "coverageNoCrop": 0.9957,
+          "coverageCropped": 0.9957,
+          "cropZoom": 1,
+          "lowres64NoCrop": 0.9999,
+          "lowres64Cropped": 0.9999,
+          "pivotDotShiftPx": 0
+        },
+        "5deg": {
+          "appliedDeg": 5,
+          "meanAbsDiffVsIdentity": 6.93,
+          "coverageNoCrop": 0.974,
+          "coverageCropped": 1,
+          "cropZoom": 1.046,
+          "lowres64NoCrop": 0.9729,
+          "lowres64Cropped": 1,
+          "pivotDotShiftPx": 0.32
+        },
+        "15deg": {
+          "appliedDeg": 15,
+          "meanAbsDiffVsIdentity": 17.93,
+          "coverageNoCrop": 0.9205,
+          "coverageCropped": 1,
+          "cropZoom": 1.144,
+          "lowres64NoCrop": 0.9191,
+          "lowres64Cropped": 1,
+          "pivotDotShiftPx": 0.45
+        }
+      }
+    }
+  },
+  "checks": [
+    {
+      "name": "topdown A: 0 deg is identity (diff vs identity < 0.5)",
+      "ok": true,
+      "detail": 0
+    },
+    {
+      "name": "topdown A: 5 deg visibly changes the picture (diff > 2)",
+      "ok": true,
+      "detail": 35.68
+    },
+    {
+      "name": "topdown A: 15 deg changes it more than 5 deg",
+      "ok": true,
+      "detail": [
+        35.68,
+        49.92
+      ]
+    },
+    {
+      "name": "topdown A: applied angles are 0 / 5 / 15",
+      "ok": true,
+      "detail": [
+        0,
+        5,
+        15
+      ]
+    },
+    {
+      "name": "topdown A: crop zoom never loses coverage (cropped >= uncropped - 0.5 pt)",
+      "ok": true,
+      "detail": [
+        [
+          0.9912,
+          1,
+          1.046
+        ],
+        [
+          0.9782,
+          1,
+          1.144
+        ]
+      ]
+    },
+    {
+      "name": "topdown B: 0 deg is identity (diff vs identity < 0.5)",
+      "ok": true,
+      "detail": 0
+    },
+    {
+      "name": "topdown B: 5 deg visibly changes the picture (diff > 2)",
+      "ok": true,
+      "detail": 25.66
+    },
+    {
+      "name": "topdown B: 15 deg changes it more than 5 deg",
+      "ok": true,
+      "detail": [
+        25.66,
+        45.9
+      ]
+    },
+    {
+      "name": "topdown B: applied angles are 0 / 5 / 15",
+      "ok": true,
+      "detail": [
+        0,
+        5,
+        15
+      ]
+    },
+    {
+      "name": "topdown B: crop zoom never loses coverage (cropped >= uncropped - 0.5 pt)",
+      "ok": true,
+      "detail": [
+        [
+          0.9331,
+          0.9414,
+          1.046
+        ],
+        [
+          0.9479,
+          0.976,
+          1.144
+        ]
+      ]
+    },
+    {
+      "name": "topdown B 5 deg: box moves down in frame like the analytic top point (same sign, dx ~ 0)",
+      "ok": true,
+      "detail": {
+        "measured": {
+          "dx": 0.4,
+          "dy": 13.59
+        },
+        "analytic": {
+          "dx": 0,
+          "dy": 19.13
+        }
+      }
+    },
+    {
+      "name": "topdown B 5 deg: box vs ray-cast truth (identity-bias corrected) <= 4 px",
+      "ok": true,
+      "detail": 0.42
+    },
+    {
+      "name": "topdown B 15 deg: box moves down in frame like the analytic top point (same sign, dx ~ 0)",
+      "ok": true,
+      "detail": {
+        "measured": {
+          "dx": 0.47,
+          "dy": 45.77
+        },
+        "analytic": {
+          "dx": 0,
+          "dy": 55.22
+        }
+      }
+    },
+    {
+      "name": "topdown B 15 deg: box vs ray-cast truth (identity-bias corrected) <= 4 px",
+      "ok": true,
+      "detail": 3.24
+    },
+    {
+      "name": "topdown C: 0 deg is identity (diff vs identity < 0.5)",
+      "ok": true,
+      "detail": 0
+    },
+    {
+      "name": "topdown C: 5 deg visibly changes the picture (diff > 2)",
+      "ok": true,
+      "detail": 6.93
+    },
+    {
+      "name": "topdown C: 15 deg changes it more than 5 deg",
+      "ok": true,
+      "detail": [
+        6.93,
+        17.93
+      ]
+    },
+    {
+      "name": "topdown C: applied angles are 0 / 5 / 15",
+      "ok": true,
+      "detail": [
+        0,
+        5,
+        15
+      ]
+    },
+    {
+      "name": "topdown C: crop zoom never loses coverage (cropped >= uncropped - 0.5 pt)",
+      "ok": true,
+      "detail": [
+        [
+          0.974,
+          1,
+          1.046
+        ],
+        [
+          0.9205,
+          1,
+          1.144
+        ]
+      ]
+    }
+  ]
+}

@@ -9,7 +9,7 @@ import kotlin.math.min
  * Mirrors the GPU tiny-hole fill first (an invalid cell with >= 5 of 8 valid neighbours counts as valid) so thin silhouette gaps
  * from the edge rule do not read as holes; larger holes stay holes. Then:
  *  - [fraction] = valid share of cells inside the aperture,
- *  - [centralOk] = largest 4-connected invalid blob inside the central half of the aperture <= 1% of that region.
+ *  - [centralOk] = largest 4-connected FAT invalid blob (core cells: all 4 neighbours invalid) inside the central half of the aperture <= 1% of that region.
  * ponytail: the fill is judged at ~64 px, so "tiny" = specks and 1 low-res px lines (~6 px at full res); calibrate on device.
  */
 class CoverageMeter(maxCells: Int) {
@@ -47,18 +47,22 @@ class CoverageMeter(maxCells: Int) {
     val cx0 = x0 + cw / 4; val cx1 = max(cx0 + 1, x1 - cw / 4); val cy0 = y0 + ch / 4; val cy1 = max(cy0 + 1, y1 - ch / 4)
     java.util.Arrays.fill(seen, 0, n, false)
     centralCells = (cx1 - cx0) * (cy1 - cy0); centralHoleCells = 0
+    // A hole only counts when it is FAT: a "core" invalid cell has all four neighbours invalid too, so the thin (1-2 cell) halo the edge rule
+    // leaves around every foreground silhouette (always present, also at lift 0) is not a central hole; a compact gap (>= 3 cells wide) is.
+    fun core(x: Int, y: Int): Boolean =
+      x > 0 && y > 0 && x < w - 1 && y < h - 1 && !valid[y * w + x] && !valid[y * w + x - 1] && !valid[y * w + x + 1] && !valid[(y - 1) * w + x] && !valid[(y + 1) * w + x]
     for (y in cy0 until cy1) for (x in cx0 until cx1) {
       val s = y * w + x
-      if (valid[s] || seen[s]) continue
+      if (seen[s] || !core(x, y)) continue
       var sp = 0; var size = 0
       stack[sp++] = s; seen[s] = true
       while (sp > 0) {
         val c = stack[--sp]; size++
         val px = c % w; val py = c / w
-        if (px > cx0 && !valid[c - 1] && !seen[c - 1]) { seen[c - 1] = true; stack[sp++] = c - 1 }
-        if (px < cx1 - 1 && !valid[c + 1] && !seen[c + 1]) { seen[c + 1] = true; stack[sp++] = c + 1 }
-        if (py > cy0 && !valid[c - w] && !seen[c - w]) { seen[c - w] = true; stack[sp++] = c - w }
-        if (py < cy1 - 1 && !valid[c + w] && !seen[c + w]) { seen[c + w] = true; stack[sp++] = c + w }
+        if (px > cx0 && !seen[c - 1] && core(px - 1, py)) { seen[c - 1] = true; stack[sp++] = c - 1 }
+        if (px < cx1 - 1 && !seen[c + 1] && core(px + 1, py)) { seen[c + 1] = true; stack[sp++] = c + 1 }
+        if (py > cy0 && !seen[c - w] && core(px, py - 1)) { seen[c - w] = true; stack[sp++] = c - w }
+        if (py < cy1 - 1 && !seen[c + w] && core(px, py + 1)) { seen[c + w] = true; stack[sp++] = c + w }
       }
       if (size > centralHoleCells) centralHoleCells = size
     }

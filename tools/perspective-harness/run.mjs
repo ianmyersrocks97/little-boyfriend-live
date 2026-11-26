@@ -83,4 +83,29 @@ const cbad = cc.filter(c => !c.ok);
 console.log(`${cc.length - cbad.length}/${cc.length} cache checks passed`);
 bad.push(...cbad);
 
-await b.close(); srv.close(); process.exit(bad.length ? 1 : 0);
+
+// ---- LB 0.16.0 lane C: top-down synthetic warp proof (docs/evidence/topdown)
+const OUT3 = join(ROOT, 'docs', 'evidence', 'topdown');
+const td = await pg.evaluate(() => H.runTopDown());
+mkdirSync(OUT3, {recursive: true});
+for (const [k, v] of Object.entries(td.images)) writeFileSync(join(OUT3, k + '.png'), Buffer.from(v, 'base64'));
+const tc = [], tchk = (name, ok, detail) => { tc.push({name, ok: !!ok, detail}); };
+for (const [k, c] of Object.entries(td.results.cases)) {
+  const a = c.lifts['0deg'], b = c.lifts['5deg'], d = c.lifts['15deg'];
+  tchk(`topdown ${k}: 0 deg is identity (diff vs identity < 0.5)`, a.meanAbsDiffVsIdentity < 0.5, a.meanAbsDiffVsIdentity);
+  tchk(`topdown ${k}: 5 deg visibly changes the picture (diff > 2)`, b.meanAbsDiffVsIdentity > 2, b.meanAbsDiffVsIdentity);
+  tchk(`topdown ${k}: 15 deg changes it more than 5 deg`, d.meanAbsDiffVsIdentity > b.meanAbsDiffVsIdentity, [b.meanAbsDiffVsIdentity, d.meanAbsDiffVsIdentity]);
+  tchk(`topdown ${k}: applied angles are 0 / 5 / 15`, a.appliedDeg === 0 && b.appliedDeg === 5 && d.appliedDeg === 15, [a.appliedDeg, b.appliedDeg, d.appliedDeg]);
+  tchk(`topdown ${k}: crop zoom never loses coverage (cropped >= uncropped - 0.5 pt)`, [b, d].every(x => x.coverageCropped >= x.coverageNoCrop - 0.005), [b, d].map(x => [x.coverageNoCrop, x.coverageCropped, x.cropZoom]));
+  if (k === 'B') for (const [n, x] of [['5', b], ['15', d]]) {
+    // the red CENTROID moves with the whole box (top + front face), so compare direction, not exact analytic top-point px; truth check is the real one
+    tchk(`topdown B ${n} deg: box moves down in frame like the analytic top point (same sign, dx ~ 0)`, x.boxTopShiftPx.measured.dy > 5 && x.boxTopShiftPx.analytic.dy > 5 && Math.abs(x.boxTopShiftPx.measured.dx) < 3, x.boxTopShiftPx);
+    tchk(`topdown B ${n} deg: box vs ray-cast truth (identity-bias corrected) <= 4 px`, x.boxTopVsTruthPx <= 4, x.boxTopVsTruthPx);
+  }
+}
+td.results.checks = tc;
+writeFileSync(join(OUT3, 'results.json'), JSON.stringify(td.results, null, 2));
+const badTd = tc.filter(c => !c.ok);
+for (const c of tc) console.log(c.ok ? 'PASS' : 'FAIL', c.name, JSON.stringify(c.detail));
+console.log(`topdown: ${tc.length - badTd.length}/${tc.length} checks passed`);
+await b.close(); srv.close(); process.exit(bad.length || badTd.length ? 1 : 0);
