@@ -5,6 +5,7 @@ uniform vec2 uSize;        // source texture size, px
 uniform vec4 uK;           // fx, fy, cx, cy in source pixels (bottom-left origin)
 uniform vec2 uStep;        // one grid step in uv
 uniform mat4 uM;           // source camera -> virtual camera (OpenGL camera space, column-major)
+uniform float uZoom;       // >= 1: centre crop of the virtual view (hides the frame-edge strip a lifted view can never fill); unset = 1
 varying vec2 vUv;
 varying float vValid;
 varying float vZ;
@@ -39,7 +40,8 @@ void main() {
   vec3 pv = (uM * vec4(pc, 1.0)).xyz;
   float zv = -pv.z;
   if (zv < 0.1) { ok = 0.0; zv = 1.0; pv = vec3(0.0, 0.0, -1.0); }
-  vec2 q = vec2(uK.x * pv.x / zv + uK.z, uK.y * pv.y / zv + uK.w) / uSize * 2.0 - 1.0;   // SAME intrinsics: no zoom pumping
+  float zm = max(uZoom, 1.0);
+  vec2 q = vec2(uK.x * zm * pv.x / zv + uK.z, uK.y * zm * pv.y / zv + uK.w) / uSize * 2.0 - 1.0;   // SAME intrinsics, only the crop zoom (1.0 at lift 0)
   float zn = clamp((zv - 0.1) / 9.9 * 2.0 - 1.0, -1.0, 1.0);
   gl_Position = vec4(q * zv, zn * zv, zv);   // w = zv: perspective-correct varyings, linear depth for the depth test
   vUv = uv;

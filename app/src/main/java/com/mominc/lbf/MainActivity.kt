@@ -68,6 +68,8 @@ class MainActivity : Activity(), ConnectChecker {
   private val filter = MiniatureFilter()
   /** Phase 2/3 depth mesh + lift (PerspectiveStage). Pass-through unless Perspective + depthMesh are on. GL only inside process(). */
   private val stage by lazy { PerspectiveStage(assets) }
+  /** LB 0.16.0 top-down view: intent + readiness state machine (pure Kotlin). The stage feeds it, the button on frameUi shows it. */
+  private val topDown = TopDownController()
   private val finish = FinishFilter().also { it.seedKey = { filter.frameId } } // grain holds with the held pose
   private val glass = GlassFilter()
   private var sceneStyle = SceneStyle.PHOTO_DOLLHOUSE
@@ -183,6 +185,8 @@ class MainActivity : Activity(), ConnectChecker {
     PerspectiveFlags.virtualLift = prefs.getBoolean("mpVirtualLift", false)
     PerspectiveFlags.surfaceMaterials = prefs.getBoolean("mpSurfaceMaterials", false)
     PerspectiveFlags.surfaceCache = prefs.getBoolean("mpSurfaceCache", false)
+    PerspectiveFlags.debugLog = prefs.getBoolean("mpDebugLog", false)
+    PerspectiveFlags.topDown = topDown
     voiceOn = prefs.getBoolean("voiceOn", false)
     voiceSpeech = prefs.getBoolean("voiceSpeech", false)
     voiceOct = VoiceMath.snap(prefs.getFloat("voiceOct", VoiceMath.OCT_DEFAULT), VoiceMath.OCT_MIN, VoiceMath.OCT_MAX)
@@ -309,6 +313,23 @@ class MainActivity : Activity(), ConnectChecker {
   private fun flipWhenReady(tries: Int) {
     val c = cam
     if (c != null && c.isRunning()) c.switchCamera() else if (tries > 0) main.postDelayed({ flipWhenReady(tries - 1) }, 250)
+  }
+
+  private var lastTdLog = 0L
+  private fun onTopDownTap() {
+    val st = topDown.state
+    when {
+      st == TdState.UNSUPPORTED -> toast("Top-down unavailable: ${topDown.reason.ifEmpty { "this phone" }}")
+      PerspectiveFlags.virtualLift -> toast("Turn off Diag > Virtual lift first")
+      !PerspectiveFlags.enabled || !arOn -> {
+        arReason = ""
+        setPerspective(true)                                   // existing switch: ARCore check, camera swap, refused while recording/streaming
+        if (!PerspectiveFlags.enabled && arReason.isNotEmpty()) topDown.setSupport(false, arReason) else if (PerspectiveFlags.enabled) toast("Depth camera starting: hold the phone still")
+      }
+      topDown.tap() -> {}
+      st == TdState.ACTIVE || st == TdState.REACQUIRING -> {}
+      else -> toast(if (st == TdState.STABILIZING) "Hold still for 1.5 seconds" else "Scanning: move the phone slowly over the scene, then hold still")
+    }
   }
 
   private fun perspectiveLine(): String {
@@ -527,6 +548,18 @@ class MainActivity : Activity(), ConnectChecker {
     frameUi.recBtn.setOnClickListener { toggleRecord() }
     frameUi.galleryBtn.setOnClickListener { openGallery() }
     frameUi.gearBtn.setOnClickListener { setSheet(sheet.visibility != View.VISIBLE) }
+    // ---- Top-down view button (LB 0.16.0, plan 5.3). Camera default stays ARCore OFF: while the depth engine is off the button is "armed" and a tap turns it on.
+    topDown.onFirstReady = { main.post { frameUi.topDownBtn.buzz() } }
+    frameUi.topDownBtn.setOnClickListener { onTopDownTap() }
+    frameUi.topDownBtn.post(object : Runnable {
+      override fun run() {
+        topDown.setEngine(PerspectiveFlags.enabled && arOn)
+        // recording/streaming never starts or leaves the depth camera, but an already running corrected view keeps working
+        frameUi.topDownBtn.render(topDown.state, topDown.progress, topDown.reason)
+        if (PerspectiveFlags.debugLog && System.currentTimeMillis() - lastTdLog >= 2000) { lastTdLog = System.currentTimeMillis(); android.util.Log.i("LBF-TD", "source=${if (arOn) "arcore" else "camera2"} " + perspectiveLine().replace('\n', ' ')) }
+        frameUi.topDownBtn.postDelayed(this, 100)
+      }
+    })
 
     // ---- secondary panel: Look, Motion, Voice, Scene, saved speed, stream ... (hidden until the gear is tapped)
     val bottom = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(0xF0000000.toInt()); visibility = View.GONE }
@@ -976,6 +1009,7 @@ class MainActivity : Activity(), ConnectChecker {
         pf.addView(toggle("Depth focus", PerspectiveFlags.depthFocus) { PerspectiveFlags.depthFocus = it; prefs.edit().putBoolean("mpDepthFocus", it).apply() })
         pf.addView(toggle("Depth mesh", PerspectiveFlags.depthMesh) { PerspectiveFlags.depthMesh = it; prefs.edit().putBoolean("mpDepthMesh", it).apply() })
         pf.addView(toggle("Virtual lift", PerspectiveFlags.virtualLift) { PerspectiveFlags.virtualLift = it; prefs.edit().putBoolean("mpVirtualLift", it).apply() })
+        pf.addView(toggle("Top-down log", PerspectiveFlags.debugLog) { PerspectiveFlags.debugLog = it; prefs.edit().putBoolean("mpDebugLog", it).apply() })
         panel.addView(pf)
         val pg = row() // second row: three toggles per row fit a phone width
         pg.addView(toggle("Textures 3D", PerspectiveFlags.surfaceMaterials) { PerspectiveFlags.surfaceMaterials = it; prefs.edit().putBoolean("mpSurfaceMaterials", it).apply() })
@@ -1006,7 +1040,8 @@ class MainActivity : Activity(), ConnectChecker {
       appendLine("Zoom range: ${runCatching { c?.getZoomRange() }.getOrNull()}")
       appendLine("Thermal status: $thermal")
       appendLine(perspectiveLine())
-      if (PerspectiveFlags.enabled && PerspectiveFlags.depthMesh) appendLine("Mesh: ${stage.status}")
+      if (PerspectiveFlags.enabled && PerspectiveFlags.meshOn) appendLine("Mesh: ${stage.status}")
+      appendLine("Top-down: ${topDown.debugLine()}")
       appendLine("Voice: ${if (voiceOn) VoiceMath.label(voiceSpeech, voiceValue()) else "off"} · latency ${"%.0f".format(voice?.latencyMs ?: 0f)} ms · load ${"%.0f".format((voice?.load ?: 0f) * 100)}%${if (voice?.failed == true) " · FAILED" else ""}")
       appendLine("Net: $net $netDetail")
       appendLine("Mic: ${if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) "granted" else "denied"}")

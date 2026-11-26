@@ -42,6 +42,8 @@ class CoachFrameAdapter(ctx: Context) : FrameLayout(ctx) {
   val recBtn = RailButton(ctx, RailButton.Kind.RECORD, "Record")
   val galleryBtn = RailButton(ctx, RailButton.Kind.GALLERY, "Gallery")
   val gearBtn = RailButton(ctx, RailButton.Kind.GEAR, "")
+  /** LB 0.16.0 Top-down view button: lower-left corner of the picture window, mirror of the gear, above the rail (never in the settings panel). */
+  val topDownBtn = TopDownButton(ctx)
   private val rail = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
 
   private var insetTop = 0
@@ -55,7 +57,7 @@ class CoachFrameAdapter(ctx: Context) : FrameLayout(ctx) {
     gearBtn.contentDescription = "Settings"
     addView(window); addView(housing)
     for (b in listOf(colorBtn, stripBtn, photoBtn, recBtn, galleryBtn)) rail.addView(b, LinearLayout.LayoutParams(0, LayoutParams.MATCH_PARENT, 1f))
-    addView(rail); addView(gearBtn)
+    addView(rail); addView(gearBtn); addView(topDownBtn)
   }
 
   fun setInsets(top: Int, bottom: Int) { insetTop = top; insetBottom = bottom; requestLayout() }
@@ -88,7 +90,7 @@ class CoachFrameAdapter(ctx: Context) : FrameLayout(ctx) {
   }
 
   /** Clean mode: hide frame metal, rail and gear (window keeps its size, so the picture does not move). */
-  fun setChromeVisible(v: Boolean) { val vis = if (v) VISIBLE else GONE; housing.visibility = vis; rail.visibility = vis; gearBtn.visibility = vis }
+  fun setChromeVisible(v: Boolean) { val vis = if (v) VISIBLE else GONE; housing.visibility = vis; rail.visibility = vis; gearBtn.visibility = vis; topDownBtn.visibility = vis }
 
   /** Pause the strip loop (onPause / hidden); resumes with the strip mode. */
   fun setAnimating(on: Boolean) = housing.setAnimating(on)
@@ -102,6 +104,7 @@ class CoachFrameAdapter(ctx: Context) : FrameLayout(ctx) {
     housing.measure(ex(w.toFloat()), ex(h.toFloat()))
     rail.measure(ex(g.dock.width()), ex(g.dock.height()))
     gearBtn.measure(ex(dp(GEAR_DP)), ex(dp(GEAR_DP)))
+    topDownBtn.measure(ex(dp(TOPDOWN_DP)), ex(dp(TOPDOWN_DP)))
   }
 
   override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
@@ -114,6 +117,9 @@ class CoachFrameAdapter(ctx: Context) : FrameLayout(ctx) {
     val gx = (g.win.right - gs - dp(4f)).toInt()
     val gy = (g.win.bottom - gs - dp(4f)).toInt()
     gearBtn.layout(gx, gy, gx + gs, gy + gs)
+    val ts = dp(TOPDOWN_DP).toInt()
+    val tx = (g.win.left + dp(8f)).toInt(); val ty = (g.win.bottom - ts - dp(8f)).toInt()
+    topDownBtn.layout(tx, ty, tx + ts, ty + ts)
   }
 
   private class Geo(val win: RectF, val dock: RectF)
@@ -323,6 +329,7 @@ class CoachFrameAdapter(ctx: Context) : FrameLayout(ctx) {
     const val DOCK_MIN_DP = 76f
     const val DOCK_MAX_DP = 84f
     const val GEAR_DP = 48f
+    const val TOPDOWN_DP = 56f
     /** Coach ENERGY: one cycle 360 px, 9000 ms linear loop. */
     const val STRIP_PX = 360f
     const val ENERGY_MS = 9000L

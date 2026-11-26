@@ -216,7 +216,7 @@ class MiniatureFilter : BaseFilterRender() {
     var dOn = false; var dbg = DebugView.OFF
     if (persp) {
       val st = sceneStage
-      if (st != null && PerspectiveFlags.depthMesh) { // after the held pose, before the material stage
+      if (st != null && PerspectiveFlags.meshOn) { // after the held pose, before the material stage
         if (st !== stageInit) { stageInit?.release(); st.init(width, height); stageInit = st }
         srcTex = st.process(srcTex, width, height, FrameMetaBox.latest); depthTex = srcTex
       }
@@ -381,7 +381,9 @@ class MiniatureFilter : BaseFilterRender() {
   }
 
   /** Tiny alpha readback (24x32 points) -> robust median depth inside the focal band -> ~200 ms smoothing. Fresh poses only. */
+  private var focusEpochSeen = 0
   private fun readFocus(depthTex: Int, nowMs: Long, p: FloatArray) {
+    if (PerspectiveFlags.focusEpoch != focusEpochSeen) { focusEpochSeen = PerspectiveFlags.focusEpoch; focusTracker.reset() } // new top-down centre: refresh the depth focus distance
     pass(dSample, dsF[0], DS_W, DS_H) { bindTex(dSample, "uTex", 0, depthTex) }
     val b = dsBuf!!; b.clear()
     glReadPixels(0, 0, DS_W, DS_H, GL_RGBA, GL_UNSIGNED_BYTE, b)

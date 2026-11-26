@@ -112,7 +112,9 @@ class PerspectiveControlTest {
     assertEquals(1f, m.measure(mask(64, 100) { x, y -> !(x == 30 && y in 10..89) }, 64, 100, Aperture.FULL), 0f)
     assertTrue(m.centralOk)
     assertEquals(1f - 156f / 6400f, m.measure(mask(64, 100) { x, y -> !(x in 30..31 && y in 10..89) }, 64, 100, Aperture.FULL), 1e-4f) // 4 line-end corners fill
-    assertTrue(!m.centralOk)
+    assertTrue(m.centralOk)   // a 2 px line is the thin silhouette halo, not a FAT hole (LB 0.16.0 lane C: the halo is always there, also at lift 0)
+    m.measure(mask(64, 100) { x, y -> !(x in 30..33 && y in 10..89) }, 64, 100, Aperture.FULL)
+    assertTrue(!m.centralOk)  // a 4 px wide gap has core cells: fat
   }
 
   @Test fun meterLargeCentralHoleFails() {

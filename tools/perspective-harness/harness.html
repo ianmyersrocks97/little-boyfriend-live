@@ -115,14 +115,14 @@ function srcTexture(data) {
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
   return tex;
 }
-function drawMesh(src, t, M) {
+function drawMesh(src, t, M, zoom = 1) {
   gl.bindFramebuffer(gl.FRAMEBUFFER, t.fbo); gl.viewport(0, 0, t.w, t.h);
   gl.disable(gl.BLEND); gl.disable(gl.CULL_FACE); gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LESS); gl.depthMask(true);
   gl.clearColor(0, 0, 0, 0); gl.clearDepth(1); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
   const p = P.mesh; gl.useProgram(p);
   gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, src); gl.uniform1i(U(p, 'uSrc'), 0);
   gl.uniform2f(U(p, 'uSize'), W, HT); gl.uniform4f(U(p, 'uK'), FX, FY, CX, CY);
-  gl.uniform2f(U(p, 'uStep'), 1 / (mesh.nx - 1), 1 / (mesh.ny - 1)); gl.uniformMatrix4fv(U(p, 'uM'), false, M);
+  gl.uniform2f(U(p, 'uStep'), 1 / (mesh.nx - 1), 1 / (mesh.ny - 1)); gl.uniformMatrix4fv(U(p, 'uM'), false, M); gl.uniform1f(U(p, 'uZoom'), zoom);
   gl.bindBuffer(gl.ARRAY_BUFFER, mesh.vbo); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, mesh.ibo);
   const a = gl.getAttribLocation(p, 'aGrid'); gl.enableVertexAttribArray(a); gl.vertexAttribPointer(a, 2, gl.FLOAT, false, 0, 0);
   gl.drawElements(gl.TRIANGLES, mesh.count, gl.UNSIGNED_SHORT, 0); gl.disableVertexAttribArray(a);
@@ -133,8 +133,8 @@ function quad(p, t, uniforms) {
   gl.useProgram(p); gl.bindBuffer(gl.ARRAY_BUFFER, quadBuf); const a = gl.getAttribLocation(p, 'aPos'); gl.enableVertexAttribArray(a); gl.vertexAttribPointer(a, 2, gl.FLOAT, false, 0, 0);
   uniforms(p); gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4); gl.disableVertexAttribArray(a); gl.bindFramebuffer(gl.FRAMEBUFFER, null);
 }
-function renderFull(src, M, debug = 0, doFill = true) {
-  drawMesh(src, T.mesh, M);
+function renderFull(src, M, debug = 0, doFill = true, zoom = 1) {
+  drawMesh(src, T.mesh, M, zoom);
   const raw = read(T.mesh);
   quad(P.fill, T.out, p => { gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, T.mesh.tex); gl.uniform1i(U(p, 'uTex'), 0); gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, src.tex || src); gl.uniform1i(U(p, 'uSrc'), 1); gl.activeTexture(gl.TEXTURE0); gl.uniform2f(U(p, 'uTexel'), 1 / W, 1 / HT); gl.uniform1f(U(p, 'uDebug'), doFill ? debug : debug); });
   return {raw, out: read(T.out)};
@@ -147,9 +147,9 @@ const validFrac = b => { let n = 0; for (let i = 0; i < W * HT; i++) if (b[i * 4
 
 // ---------------- orbit (port of VirtualCamera.solve) ----------------
 const MAXLIFT = 2 * Math.asin(0.15 / 2) * 180 / Math.PI;
-function solve(liftDeg, pv, up) {
+function solve(liftDeg, pv, up, cap = MAXLIFT) {
   const M = new Float32Array(16); M[0] = M[5] = M[10] = M[15] = 1;
-  const th = rad(Math.min(liftDeg, MAXLIFT)); if (th < 1e-4) return {M, applied: 0};
+  const th = rad(Math.min(liftDeg, cap)); if (th < 1e-4) return {M, applied: 0};
   let ax = up[1], ay = -up[0]; const n = Math.hypot(ax, ay); if (n < 1e-3) return {M, applied: 0}; ax /= n; ay /= n;
   const [px, py, pz] = pv;
   const rise = up[0] * (ay * pz) + up[1] * (-ax * pz) + up[2] * (ax * py - ay * px);
@@ -157,7 +157,7 @@ function solve(liftDeg, pv, up) {
   const r00 = c + k * ax * ax, r01 = k * ax * ay, r02 = s * ay, r10 = k * ax * ay, r11 = c + k * ay * ay, r12 = -s * ax, r20 = -s * ay, r21 = s * ax, r22 = c;
   const cx = px - (r00 * px + r01 * py + r02 * pz), cy = py - (r10 * px + r11 * py + r12 * pz), cz = pz - (r20 * px + r21 * py + r22 * pz);
   M.set([r00, r01, r02, 0, r10, r11, r12, 0, r20, r21, r22, 0, -(r00 * cx + r10 * cy + r20 * cz), -(r01 * cx + r11 * cy + r21 * cz), -(r02 * cx + r12 * cy + r22 * cz), 1]);
-  return {M, applied: liftDeg > MAXLIFT ? MAXLIFT : liftDeg};
+  return {M, applied: liftDeg > cap ? cap : liftDeg};
 }
 const mulPt = (M, x, y, z) => [M[0] * x + M[4] * y + M[8] * z + M[12], M[1] * x + M[5] * y + M[9] * z + M[13], M[2] * x + M[6] * y + M[10] * z + M[14]];
 const project = q => [FX * q[0] / -q[2] + CX, FY * q[1] / -q[2] + CY];
@@ -442,8 +442,58 @@ async function runCache() {
   return {results: R, images};
 }
 
+
+// ---------------- LB 0.16.0 lane C: top-down proof ----------------
+// (1) "obvious synthetic warp" at known 0 / 5 / 15 degree corrections through the SAME shader files: the projection must change monotonically
+//     and match ray-cast truth. (2) crop zoom (port of CropZoom.solve) vs coverage: the frame-edge strip a lifted view can never fill.
+const CAP15 = 15; // VirtualCamera(TopDownConst.CAP) is exactly 15 deg: 2*asin(cap/2)
+function cropZoom(M, z, maxZ = 1.5) { // port of CropZoom.solve
+  const cs = [[0, 0], [W, 0], [W, HT], [0, HT]];
+  const quadP = cs.map(([u, v]) => { const p = mulPt(M, (u - CX) * z / FX, (v - CY) * z / FY, -z); return -p[2] < 0.1 ? null : [FX * p[0] / -p[2] + CX, FY * p[1] / -p[2] + CY]; });
+  if (quadP.includes(null)) return maxZ;
+  const inside = pt => { let sg = 0; for (let i = 0; i < 4; i++) { const a = quadP[i], b = quadP[(i + 1) % 4], cr = (b[0] - a[0]) * (pt[1] - a[1]) - (b[1] - a[1]) * (pt[0] - a[0]);
+    if (Math.abs(cr) < 1e-9) continue; const sn = Math.sign(cr); if (sg === 0) sg = sn; else if (sn !== sg) return false; } return true; };
+  const ok = Z => cs.every(([u, v]) => inside([CX + (u - CX) / Z, CY + (v - CY) / Z]));
+  if (ok(1)) return 1; if (!ok(maxZ)) return maxZ;
+  let lo = 1, hi = maxZ; for (let i = 0; i < 14; i++) { const mid = (lo + hi) / 2; if (ok(mid)) hi = mid; else lo = mid; }
+  return Math.min(maxZ, hi * 1.01);
+}
+async function runTopDown() {
+  await setup();
+  const R = {renderer: info.renderer, size: [W, HT], fovDeg: FOV, cap15Deg: +CAP15.toFixed(2), cases: {}}, images = {};
+  const I = new Float32Array(16); I[0] = I[5] = I[10] = I[15] = 1;
+  for (const kind of ['A', 'B', 'C']) {
+    const sc = buildScene(kind), ax = axes(sc.pitch), src = srcTexture(sc.data), up = worldToCam(ax, [0, 1, 0]), pv = [0, 0, -sc.pivotZ];
+    const id = renderFull(src, I), redS = centroid(sc.data, isRed), magS = centroid(sc.data, isMag), redI = centroid(id.out, isRed);
+    const c = {pivotDepthM: +sc.pivotZ.toFixed(3), lifts: {}};
+    const sheetList = [];
+    for (const lift of [0, 5, 15]) {
+      const s = solve(lift, pv, up, CAP15), plainR = renderFull(src, s.M), zoom = cropZoom(s.M, sc.pivotZ), zr = renderFull(src, s.M, 0, true, zoom);
+      const gt = buildScene(kind, virtualPose(ax, s.M)).data;
+      let diff = 0, nd = 0; for (let i = 0; i < W * HT; i++) { const k = i * 4; if (!plainR.out[k + 3] || !id.out[k + 3]) continue; diff += (Math.abs(plainR.out[k] - id.out[k]) + Math.abs(plainR.out[k + 1] - id.out[k + 1]) + Math.abs(plainR.out[k + 2] - id.out[k + 2])) / 3; nd++; }
+      const L = {appliedDeg: +s.applied.toFixed(2), meanAbsDiffVsIdentity: +(diff / nd).toFixed(2),
+        coverageNoCrop: +validFrac(plainR.out).toFixed(4), coverageCropped: +validFrac(zr.out).toFixed(4), cropZoom: +zoom.toFixed(3),
+        lowres64NoCrop: (renderFull(src, s.M), +lowValid(T.out.tex).toFixed(4)), lowres64Cropped: (renderFull(src, s.M, 0, true, zoom), +lowValid(T.out.tex).toFixed(4))};
+      if (kind === 'B') {
+        const redO = centroid(plainR.out, isRed), b = sc.box, pc = worldToCam(ax, [b.cx, -sc.H0 + b.h, b.cz]), e0 = project(pc), e1 = project(mulPt(s.M, pc[0], pc[1], pc[2]));
+        L.boxTopShiftPx = {measured: {dx: +(redO.x - redS.x).toFixed(2), dy: +(redO.y - redS.y).toFixed(2)}, analytic: {dx: +(e1[0] - e0[0]).toFixed(2), dy: +(e1[1] - e0[1]).toFixed(2)}};
+        L.boxTopErrPx = +Math.hypot(L.boxTopShiftPx.measured.dx - L.boxTopShiftPx.analytic.dx, L.boxTopShiftPx.measured.dy - L.boxTopShiftPx.analytic.dy).toFixed(2);
+        const redG = centroid(gt, isRed); L.boxTopVsTruthPx = +Math.hypot((redO.x - redI.x) - (redG.x - redS.x), (redO.y - redI.y) - (redG.y - redS.y)).toFixed(2);
+      }
+      const magO = centroid(plainR.out, isMag); if (magO && magS) L.pivotDotShiftPx = +Math.hypot(magO.x - magS.x, magO.y - magS.y).toFixed(2);
+      c.lifts[lift + 'deg'] = L; sheetList.push(zr.out);
+    }
+    // a 4-panel sheet: source | 0 | 5 | 15 (cropped views)
+    const cv2 = document.createElement('canvas'); cv2.width = W * 4; cv2.height = HT; const ctx = cv2.getContext('2d');
+    panel(ctx, 0, sc.data, 'rgb'); sheetList.forEach((b, i) => panel(ctx, W * (i + 1), b, 'rgb'));
+    images['topdown_' + kind + '_src_0_5_15'] = cv2.toDataURL('image/png').split(',')[1];
+    R.cases[kind] = c;
+  }
+  return {results: R, images};
+}
+
 window.H = {
-  runCache,
+  runCache, runTopDown,
   async run() {
     await setup();
     const results = {renderer: info.renderer, maxVertexTextureUnits: info.maxVertexTextureUnits, size: [W, HT], gridLongest: 128, grid: [mesh.nx, mesh.ny], maxLiftDeg: MAXLIFT, cases: {}};

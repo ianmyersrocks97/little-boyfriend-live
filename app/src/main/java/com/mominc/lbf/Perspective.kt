@@ -22,6 +22,14 @@ object PerspectiveFlags {
   @Volatile var surfaceMaterials = false
   @Volatile var surfaceCache = false
   @Volatile var debugView = DebugView.OFF
+  /** LB 0.16.0 top-down button: the controller the stage reports to and obeys. Null = no button path (stage behaves as before). */
+  @Volatile var topDown: TopDownController? = null
+  /** Opt-in Diag log (tag LBF-TD): states and numbers only, never camera frames. */
+  @Volatile var debugLog = false
+  /** Bumped when a new top-down centre is committed; the depth-focus tracker restarts from the new centre's depth. */
+  @Volatile var focusEpoch = 0
+  /** The mesh stage runs when the Diag depth-mesh toggle is on OR the top-down controller exists (the engine itself is gated by [enabled]). */
+  val meshOn: Boolean get() = depthMesh || topDown != null
 }
 
 enum class DebugView { OFF, DEPTH, VALIDITY, NORMALS, COVERAGE }

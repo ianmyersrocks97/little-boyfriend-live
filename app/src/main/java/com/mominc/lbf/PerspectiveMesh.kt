@@ -176,3 +176,49 @@ class VirtualCamera(val translationCap: Float = 0.15f) {
     }
   }
 }
+
+/**
+ * Centre crop that hides the frame-edge strip a lifted view can never fill (the virtual camera moves, so some rays leave the source frame).
+ * The source frame is mapped onto the fronto plane at the pivot depth, projected with the virtual camera [m] (source->virtual, VirtualCamera.solve),
+ * and the smallest zoom Z >= 1 is returned for which the zoomed output frame lies inside that quad (bisection). maxZoom when the quad degenerates.
+ * Port: tools/perspective-harness/harness.html cropZoom. ponytail: fronto plane at the pivot, so nearer objects can still reveal a thin extra strip (the coverage gate catches it).
+ */
+object CropZoom {
+  const val MAX_ZOOM = 1.5f
+  private val cu = floatArrayOf(0f, 1f, 1f, 0f)
+  private val cv = floatArrayOf(0f, 0f, 1f, 1f)
+
+  fun solve(m: FloatArray, pivotZ: Float, w: Int, h: Int, fx: Float, fy: Float, cx: Float, cy: Float, maxZoom: Float = MAX_ZOOM): Float {
+    if (pivotZ.isNaN() || pivotZ <= 0f) return 1f
+    val qx = FloatArray(4); val qy = FloatArray(4)
+    for (i in 0 until 4) {
+      val u = cu[i] * w; val v = cv[i] * h
+      val x = (u - cx) * pivotZ / fx; val y = (v - cy) * pivotZ / fy; val z = -pivotZ
+      val px = m[0] * x + m[4] * y + m[8] * z + m[12]
+      val py = m[1] * x + m[5] * y + m[9] * z + m[13]
+      val pz = m[2] * x + m[6] * y + m[10] * z + m[14]
+      if (-pz < 0.1f) return maxZoom
+      qx[i] = fx * px / -pz + cx; qy[i] = fy * py / -pz + cy
+    }
+    fun inside(x: Float, y: Float): Boolean {
+      var sg = 0
+      for (i in 0 until 4) {
+        val j = (i + 1) % 4
+        val cr = (qx[j] - qx[i]) * (y - qy[i]) - (qy[j] - qy[i]) * (x - qx[i])
+        if (abs(cr) < 1e-9f) continue
+        val s = if (cr > 0f) 1 else -1
+        if (sg == 0) sg = s else if (s != sg) return false
+      }
+      return true
+    }
+    fun ok(z: Float): Boolean {
+      for (i in 0 until 4) if (!inside(cx + (cu[i] * w - cx) / z, cy + (cv[i] * h - cy) / z)) return false
+      return true
+    }
+    if (ok(1f)) return 1f
+    if (!ok(maxZoom)) return maxZoom
+    var lo = 1f; var hi = maxZoom
+    repeat(14) { val mid = (lo + hi) / 2f; if (ok(mid)) hi = mid else lo = mid }
+    return min(maxZoom, hi * 1.01f)
+  }
+}

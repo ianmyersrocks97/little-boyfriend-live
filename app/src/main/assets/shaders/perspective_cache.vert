@@ -10,6 +10,7 @@ uniform vec4 uKp;           // projection intrinsics, OUTPUT px (same as the liv
 uniform vec2 uOut;          // output size, px
 uniform vec2 uStep;
 uniform mat4 uM;
+uniform float uZoom;        // same crop zoom as the live mesh (unset = 1)
 uniform float uBias;        // metres added to the depth-test depth: earlier (better) keyframes win ties
 uniform float uConf;        // mask.r needed to draw
 varying vec2 vUv;
@@ -47,7 +48,8 @@ void main() {
   vec3 pv = (uM * vec4(pc, 1.0)).xyz;
   float zv = -pv.z;
   if (zv < 0.1) { ok = 0.0; zv = 1.0; pv = vec3(0.0, 0.0, -1.0); }
-  vec2 q = vec2(uKp.x * pv.x / zv + uKp.z, uKp.y * pv.y / zv + uKp.w) / uOut * 2.0 - 1.0;
+  float zm = max(uZoom, 1.0);
+  vec2 q = vec2(uKp.x * zm * pv.x / zv + uKp.z, uKp.y * zm * pv.y / zv + uKp.w) / uOut * 2.0 - 1.0;
   float zd = clamp((zv + uBias - 0.1) / 9.9 * 2.0 - 1.0, -1.0, 1.0);
   gl_Position = vec4(q * zv, zd * zv, zv);
   vUv = uv;
