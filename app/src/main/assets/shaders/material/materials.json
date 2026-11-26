@@ -446,6 +446,14 @@
    "status": "ship",
    "passes": [
     {
+     "frag": "cord_pre_h.glsl",
+     "scale": 0.25
+    },
+    {
+     "frag": "cord_pre_v.glsl",
+     "scale": 0.25
+    },
+    {
      "frag": "corduroy.glsl",
      "scale": 1.0,
      "surf": true
