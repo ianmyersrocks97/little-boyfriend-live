@@ -12,6 +12,7 @@ uniform float uRef;
 uniform float uMatSize;
 varying vec2 vUv;
 #define CFLUTE clamp(20.0 * clamp(uMatSize <= 0.0 ? 1.0 : uMatSize, 0.25, 4.0), 3.5, 90.0)
+const vec2 SCELL_BASE = vec2(1.0);   // unit lives in the define below (uMatSize scaled)
 #define SCELL vec2(CFLUTE, CFLUTE)   // one flute; patch = 7 cells tall
 const float SREL = 0.35;
 vec3 patchTone(vec2 cuv, vec2 cstep, float dy, float id) {

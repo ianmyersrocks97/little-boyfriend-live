@@ -42,7 +42,9 @@ class SurfaceMaterialTest {
     // dual (new) looks: their only pass is the surface shader itself, flagged surf
     for (id in listOf("burlap", "corduroy", "embroidery", "crochet", "cardboard")) {
       val m = lib.first { it.id == id }
-      assertEquals(listOf(MaterialPass("$id.glsl", 1f, false, true)), m.passes)
+      // corduroy / cardboard (LB 0.16 synthesis) carry footprint prefilter passes before the surf pass
+      assertEquals(MaterialPass("$id.glsl", 1f, false, true), m.passes.last())
+      assertTrue(id, m.passes.dropLast(1).all { it.frag.startsWith(if (id == "corduroy") "cord_pre" else "card_pre") })
       assertEquals("ship", m.status)
     }
   }

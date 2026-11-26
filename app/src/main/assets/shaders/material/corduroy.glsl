@@ -12,6 +12,7 @@ uniform float uRef;
 uniform float uMatSize;
 varying vec2 vUv;
 #define CWALE clamp(22.0 * clamp(uMatSize <= 0.0 ? 1.0 : uMatSize, 0.25, 4.0), 3.5, 90.0)
+const vec2 SCELL_BASE = vec2(1.0);   // unit lives in the define below (uMatSize scaled)
 #define SCELL vec2(CWALE, CWALE)   // one wale; segment = 3 cells along it
 const float SREL = 0.25;
 float ch(float x) { return 0.20 * pow(max(sin(3.14159 * fract(x)), 0.0), 0.7); }   // crest height in wale widths (relief gradient for the driver)
