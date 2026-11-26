@@ -36,6 +36,17 @@ class MiniatureFilter : BaseFilterRender() {
   @Volatile var tempo = false
   /** Motion-settings switch: false = plain 8 fps stop-motion (no ring, no lag, no holds). */
   @Volatile var anticipate = true
+  /** Slow preset playback rate (0 = off; 0.75 / 0.50). Recording: master kept at 8/s source images and retimed on export; otherwise bounded live bursts. */
+  @Volatile var slowRate = 0f
+  /** True while the recorder is writing a master (activity sets). Slow mode then records the unbursted scene at SlowMotion.recordFps. */
+  @Volatile var recording = false
+  /** Saved-speed multiplier that will also be applied on export (1 = none). */
+  @Volatile var savedSpeed = 1f
+  /** Manual "slow now": starts a burst on the next stored frame. */
+  @Volatile var slowForce = false
+  /** Slow-burst status for the Motion tab / status line ("" when not buffering). */
+  @Volatile var slowStatus = ""
+    private set
   /** Phone-motion level (Stability.motion, 1.0 = moved); suppresses/aborts holds. */
   @Volatile var phoneMotion: () -> Float = { 0f }
   /** Debug counters for the status overlay ("" when tempo is off). GL-thread write. */
@@ -107,6 +118,8 @@ class MiniatureFilter : BaseFilterRender() {
   private val onsetDet = MotionOnset()
   private var shownId = -1L
   private var tempoUnique = 0
+  private var burst: SlowBurst? = null
+  private val storeCadence = Cadence()
 
   // ---- Miniature Perspective (docs/PERSPECTIVE_DECISIONS.md). Everything below is inert unless PerspectiveFlags.enabled.
   /** Hook for the depth-mesh lane: runs on fresh renders, before the material stage, only when enabled && depthMesh. Null = pass-through. */
@@ -183,9 +196,14 @@ class MiniatureFilter : BaseFilterRender() {
     val persp = PerspectiveFlags.enabled
     updateQuality(now, persp)
     val p = params
-    val live = tempo && anticipate && !motionBypass
-    cadence.uniqueFps = if (motionBypass) 0f else if (tempo) 8f else p[I_CADENCE]
-    if (live) ingest(now) else freeRing()
+    val tempoOn = tempo && anticipate && !motionBypass
+    val slow = slowRate > 0f && !motionBypass && !tempo
+    val slowLive = slow && !recording // recording: plain scene at recordFps, retimed on export (no live burst baked in)
+    val live = tempoOn || slowLive    // both keep the pooled ring
+    cadence.uniqueFps = if (motionBypass) 0f else if (tempo) 8f else if (slowLive) 8f else if (slow) SlowMotion.recordFps(slowRate, savedSpeed) else p[I_CADENCE]
+    if (tempoOn) ingest(now) else if (slowLive) ingestSlow(now) else freeRing()
+    if (!slowLive) slowStatus = ""
+
     syncMaterial()
     val natural = cadence.tick(now)
     val switchOnly = switchPending && !natural
@@ -196,12 +214,12 @@ class MiniatureFilter : BaseFilterRender() {
       if (switchOnly && shownId >= 0) {
         srcTex = ringTex!![(shownId % m.capacity).toInt()] // material switch: re-render the SAME held pose, no motion step
       } else {
-        val id = m.select()
+        val id = if (slowLive) m.selectAt(burst!!.sourceTime(now / 1e9)) else m.select()
         fresh = id != shownId || needsRender
         if (fresh) { srcTex = ringTex!![(id % m.capacity).toInt()]; shownId = id; tempoUnique++ }
       }
     }
-    publishStats(now, live)
+    publishStats(now, live, tempoOn)
     val pose = fresh && !switchOnly
     val matOn = materialActive != MaterialRegistry.ORIGINAL && !bypass
     val runMaterial = materialGate.tick(pose, fresh && switchOnly, matOn)
@@ -420,7 +438,7 @@ class MiniatureFilter : BaseFilterRender() {
     }
   }
 
-  private fun publishStats(now: Long, live: Boolean) {
+  private fun publishStats(now: Long, live: Boolean, tempoStats: Boolean) {
 
     if (windowStart == 0L) windowStart = now
     val dt = now - windowStart
@@ -432,8 +450,67 @@ class MiniatureFilter : BaseFilterRender() {
     val uq = if (live) tempoUnique else cadence.refreshes
     stats = Stats(cadence.ticks * k, uq * k, (cadence.ticks - uq) * k, cadence.misses)
     val m = model
-    tempoStatus = if (live && m != null) "${m.state} lag ${(m.lag(now / 1e9) * 1000).toInt()}ms ring ${m.count}/${m.capacity} uniq ${"%.1f".format(uq * k)}/s sel #$shownId holds ${m.events}" else ""
+    tempoStatus = if (tempoStats && m != null) "${m.state} lag ${(m.lag(now / 1e9) * 1000).toInt()}ms ring ${m.count}/${m.capacity} uniq ${"%.1f".format(uq * k)}/s sel #$shownId holds ${m.events}" else ""
     tempoUnique = 0; cadence.resetWindow(); windowStart = now
+  }
+
+  /** Pooled ring of [slots] owned RGBA textures + luma grid for the motion detector. Bounded: slots * w*h*4 bytes, allocated once. */
+  private fun allocRing(slots: Int): TempoModel {
+    val m = TempoModel(slots).also { model = it }
+    val tex = IntArray(slots)
+    glGenTextures(slots, tex, 0)
+    for (x in tex) {
+      glBindTexture(GL_TEXTURE_2D, x)
+      glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, width, height, 0, GL_RGBA, GL_UNSIGNED_BYTE, null)
+      glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR); glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR)
+      glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE); glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE)
+    }
+    ringTex = tex
+    glGenFramebuffers(1, ringFbo, 0)
+    lumaH = (lumaW * height.toFloat() / width).toInt().coerceIn(16, 64)
+    initFBO(lumaW, lumaH, lf, lr, lt)
+    lumaBuf = ByteBuffer.allocateDirect(lumaW * lumaH * 4).order(ByteOrder.nativeOrder())
+    shownId = -1; lumaPrev = null; onsetDet.reset()
+    return m
+  }
+
+  /**
+   * Slow-burst ingest: store only the images a burst can show (8 per playback second = 8/rate per source second), so the
+   * 2 s cap costs <= 34 slots. Capture, gyro and depth keep running at native cadence elsewhere; this only gates the ring copy.
+   */
+  private fun ingestSlow(nowNs: Long) {
+    val rate = slowRate.toDouble()
+    var m = model
+    if (m != null && burst?.rate != rate) { freeRing(); m = null }
+    if (m == null) {
+      val slots = SlowMotion.slotsFor(rate, RING_BUDGET, width, height)
+      m = allocRing(slots)
+      burst = SlowBurst(rate, SlowMotion.delayCap(slots, rate))
+      storeCadence.uniqueFps = (SlowMotion.UNIQUE_PER_PLAYBACK_SEC / rate).toFloat()
+    }
+    if (!storeCadence.tick(nowNs)) return
+    val t = nowNs / 1e9
+    val before = m.head
+    val id = m.onFrame(t)
+    if (id <= before) { shownId = -1; lumaPrev = null; burst!!.abort() }
+    val tex = ringTex!![(id % m.capacity).toInt()]
+    glBindFramebuffer(GL_FRAMEBUFFER, ringFbo[0])
+    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, tex, 0)
+    pass(copy, ringFbo[0], width, height) { bindTex(copy, "uTex", 0, previousTexId) }
+    pass(down, lf[0], lumaW, lumaH) { bindTex(down, "uTex", 0, tex); glUniform2f(down.u("uCell"), 1f / lumaW, 1f / lumaH) }
+    val b = lumaBuf!!; b.clear()
+    glReadPixels(0, 0, lumaW, lumaH, GL_RGBA, GL_UNSIGNED_BYTE, b)
+    val luma = ByteArray(lumaW * lumaH)
+    for (i in luma.indices) luma[i] = (((b.get(i * 4).toInt() and 255) * 77 + (b.get(i * 4 + 1).toInt() and 255) * 150 + (b.get(i * 4 + 2).toInt() and 255) * 29) shr 8).toByte()
+    val prev = lumaPrev; lumaPrev = luma
+    val phoneMoving = phoneMotion() >= 0.6f // pointing the phone around: never buffer
+    val sb = burst!!
+    if (phoneMoving) sb.abort()
+    // ponytail: absolute residual-motion threshold (unmeasured, tune on the phone); MotionOnset's adaptive baseline is tuned for 30 Hz frames.
+    val moving = !phoneMoving && prev != null && FrameDiff.score(prev, luma, lumaW, lumaH, 1f) > MOVE_SCORE
+    val force = slowForce && !phoneMoving; if (force) slowForce = false
+    sb.update(t, moving, force)
+    slowStatus = "SLOW ${"%.2f".format(rate)}x ${sb.state} buffered lag ${(sb.lag(t) * 1000).toInt()}ms/${(sb.cap * 1000).toInt()} ring ${m.count}/${m.capacity} cuts ${sb.cuts} skips ${sb.skips}"
   }
 
   /** Copy this camera frame into its ring slot, then feed the motion detector from a tiny luma readback (every frame; sync ~4 KB). */
@@ -441,22 +518,7 @@ class MiniatureFilter : BaseFilterRender() {
     val t = nowNs / 1e9
     var m = model
     if (m == null) {
-      val slots = (RING_BUDGET / (width.toLong() * height * 4)).toInt().coerceIn(8, 22)
-      m = TempoModel(slots).also { model = it }
-      val tex = IntArray(slots)
-      glGenTextures(slots, tex, 0)
-      for (x in tex) {
-        glBindTexture(GL_TEXTURE_2D, x)
-        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, width, height, 0, GL_RGBA, GL_UNSIGNED_BYTE, null)
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR); glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR)
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE); glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE)
-      }
-      ringTex = tex
-      glGenFramebuffers(1, ringFbo, 0)
-      lumaH = (lumaW * height.toFloat() / width).toInt().coerceIn(16, 64)
-      initFBO(lumaW, lumaH, lf, lr, lt)
-      lumaBuf = ByteBuffer.allocateDirect(lumaW * lumaH * 4).order(ByteOrder.nativeOrder())
-      shownId = -1; lumaPrev = null; onsetDet.reset()
+      m = allocRing((RING_BUDGET / (width.toLong() * height * 4)).toInt().coerceIn(8, 22))
     }
     val before = m.head
     val id = m.onFrame(t)
@@ -485,7 +547,7 @@ class MiniatureFilter : BaseFilterRender() {
     val tex = ringTex ?: return
     glDeleteTextures(tex.size, tex, 0); glDeleteFramebuffers(1, ringFbo, 0)
     glDeleteFramebuffers(1, lf, 0); glDeleteRenderbuffers(1, lr, 0); glDeleteTextures(1, lt, 0)
-    ringTex = null; model = null; shownId = -1; needsRender = true
+    ringTex = null; model = null; burst = null; shownId = -1; needsRender = true
   }
 
   private inline fun pass(prog: Prog, fbo: Int, w: Int, h: Int, uniforms: () -> Unit) {
@@ -535,6 +597,8 @@ class MiniatureFilter : BaseFilterRender() {
     private const val STEP = 2f
     /** Tempo ring byte budget: 22 slots at 720x1280 (~81 MB), 15 slots at 1080x1920 (~124 MB). */
     private const val RING_BUDGET = 128L * 1024 * 1024
+    /** Residual-motion score (FrameDiff, stored-frame spacing) above which the scene counts as moving. Unmeasured starting value. */
+    private const val MOVE_SCORE = 0.02f
     // Perspective internals (restrained on purpose; tune with the DEPTH debug view and A/B on the phone).
     private const val DS_W = 24; private const val DS_H = 32
     private const val META_STALE_NS = 500_000_000L

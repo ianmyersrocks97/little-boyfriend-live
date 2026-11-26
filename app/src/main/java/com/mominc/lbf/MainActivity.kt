@@ -131,6 +131,9 @@ class MainActivity : Activity(), ConnectChecker {
   /** Extreme 8 Live (TempoModel) + its anticipation switch. Prefs "tempoLive"/"anticipate"; factory ON only for a brand-new install. */
   private var tempoLive = false
   private var anticipate = true
+  /** Slow preset rate (0 = off, 0.75, 0.50). Pref "slowRate"; factory off. Master retime rate is frozen at record start in [recSlow]. */
+  private var slowRate = 0f
+  private var recSlow = 0f
   private var values = Look.BUILT_IN[Look.DEFAULT]!!.copyOf()
   private var intensity = 1f
   private var locked = false
@@ -165,7 +168,7 @@ class MainActivity : Activity(), ConnectChecker {
     intensity = prefs.getFloat("intensity", 1f)
     // Factory default (new install only): Extreme 8 Live. Existing users keep their saved motion; nothing saved is overwritten.
     if (!prefs.contains("tempoLive")) prefs.edit().putBoolean("tempoLive", prefs.all.isEmpty()).apply()
-    tempoLive = prefs.getBoolean("tempoLive", false); anticipate = prefs.getBoolean("anticipate", true)
+    tempoLive = prefs.getBoolean("tempoLive", false); anticipate = prefs.getBoolean("anticipate", true); slowRate = prefs.getFloat("slowRate", 0f)
     profileIdx = prefs.getInt("profile", 1).coerceIn(0, profiles.lastIndex)
     frameIdx = FramePalette.clamp(prefs.getInt("frameIdx", 0))
     stripMode = runCatching { StripMode.valueOf(prefs.getString("stripMode", null) ?: "") }.getOrDefault(StripMode.COACH)
@@ -359,7 +362,8 @@ class MainActivity : Activity(), ConnectChecker {
     if (s.isRecording) {
       s.stopRecord()
       frameUi.setRecording(false, 0)
-      val speed = values[Look.idx("speed")]
+      filter.recording = false
+      val speed = SlowMotion.exportSpeed(recSlow, values[Look.idx("speed")])
       recFile?.let { f ->
         export.enqueue(f, speed, profiles[profileIdx].bitrate) { r ->
           toast(r.message)
@@ -373,6 +377,8 @@ class MainActivity : Activity(), ConnectChecker {
     val dir = getExternalFilesDir("rec")!!.apply { mkdirs() }
     val f = File(dir, "LBF_" + SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date()) + ".mp4")
     recFile = f; recStart = SystemClock.elapsedRealtime()
+    recSlow = if (slowRate > 0f && !filter.motionBypass) slowRate else 0f // master is recorded at 8/s source images, export retimes by s (PlaybackExportWorker)
+    filter.recording = true
     frameUi.setRecording(true, 0)
     s.startRecord(f.absolutePath) { }
   }
@@ -471,6 +477,7 @@ class MainActivity : Activity(), ConnectChecker {
     val eff = Look.effective(values, intensity)
     filter.params = eff; finish.params = eff
     filter.tempo = tempoLive; filter.anticipate = anticipate
+    filter.slowRate = slowRate; filter.savedSpeed = values[Look.idx("speed")]
     guides.invalidate()
     presetBtn.text = presetName
     if (::motionBtn.isInitialized) motionBtn.text = motionLabel()
@@ -479,10 +486,20 @@ class MainActivity : Activity(), ConnectChecker {
 
   private fun motionLabel(): String {
     val f = values[Look.idx("cadence")]
+    if (slowRate > 0f && !filter.motionBypass) return "Motion: Slow ${(slowRate * 100).roundToInt()}%"
     return if (filter.motionBypass || (!tempoLive && (f <= 0f || f >= 30f))) "Motion: Natural" else if (tempoLive) "Motion: 8 Live" else "Motion: ${f.roundToInt()}"
   }
 
-  private fun setCadence(fps: Float, live: Boolean = false) {
+  /** Slow preset = Extreme 8 cadence (8 unique per playback second) at [rate]x. Not changeable mid-recording: the master cadence would no longer match the retime. */
+  private fun setSlow(rate: Float) {
+    if (stream?.isRecording == true) return toast("Stop recording before changing slow motion")
+    slowRate = rate; prefs.edit().putFloat("slowRate", rate).apply()
+    setCadence(8f, false, keepSlow = true)
+  }
+
+  private fun setCadence(fps: Float, live: Boolean = false, keepSlow: Boolean = false) {
+    if (!keepSlow && (slowRate > 0f) && stream?.isRecording == true) return toast("Stop recording before changing motion")
+    if (!keepSlow) { slowRate = 0f; prefs.edit().putFloat("slowRate", 0f).apply() }
     tempoLive = live; prefs.edit().putBoolean("tempoLive", live).apply()
     values = values.copyOf().also { it[Look.idx("cadence")] = fps }
     filter.motionBypass = false
@@ -585,7 +602,7 @@ class MainActivity : Activity(), ConnectChecker {
     abBtn = btn("A/B: FX") { filter.bypass = !filter.bypass; finish.bypass = filter.bypass; abBtn.text = if (filter.bypass) "A/B: RAW" else "A/B: FX" }
     presetBtn = btn(presetName) { pickPreset() }
     liveBtn = btn("◉ LIVE") { toggleLive() }
-    motionBtn = btn(motionLabel()) { filter.motionBypass = !filter.motionBypass; pushLook(); if (currentTab == "Motion") showTab("Motion") }
+    motionBtn = btn(motionLabel()) { if (stream?.isRecording == true && slowRate > 0f) return@btn toast("Stop recording before changing motion"); filter.motionBypass = !filter.motionBypass; pushLook(); if (currentTab == "Motion") showTab("Motion") }
     voiceBtn = btn("Voice: off") { voiceOn = !voiceOn; pushVoice(); if (currentTab == "Voice") showTab("Voice") }
     actions.addView(abBtn); actions.addView(motionBtn); actions.addView(voiceBtn); actions.addView(presetBtn); actions.addView(liveBtn)
     speedBtn = btn("Saved 1x") { cycleSpeed() }
@@ -813,8 +830,12 @@ class MainActivity : Activity(), ConnectChecker {
         val r = row()
         Cadence.PRESETS.forEach { (name, fps) ->
           val live = name == Cadence.LIVE
-          val on = if (live) tempoLive && !filter.motionBypass else !tempoLive && (cur == fps || (fps == 0f && cur >= 30f))
+          val on = slowRate <= 0f && (if (live) tempoLive && !filter.motionBypass else !tempoLive && (cur == fps || (fps == 0f && cur >= 30f)))
           r.addView(btn((if (on) "✓ " else "") + name) { setCadence(fps, live); showTab("Motion") })
+        }
+        SlowMotion.PRESETS.forEach { (name, rate) ->
+          val on = slowRate == rate && !filter.motionBypass
+          r.addView(btn((if (on) "✓ " else "") + name) { setSlow(rate); showTab("Motion") })
         }
         panel.addView(HorizontalScrollView(this).apply { addView(r) })
         panel.addView(toggle("Anticipation hold + 1.5x catch-up (Extreme 8 Live; off = plain 8 fps)", anticipate) {
@@ -822,6 +843,15 @@ class MainActivity : Activity(), ConnectChecker {
         })
         if (tempoLive && anticipate) panel.addView(label("Extreme 8 Live shows the picture ~150 ms late (frozen 250 ms before a movement, then 1.5x catch-up); " +
           "the microphone stays live, so audio runs ahead of the picture."))
+        if (slowRate > 0f) {
+          panel.addView(btn("Slow now (start a buffered burst)") { filter.slowForce = true })
+          panel.addView(label("Slow ${(slowRate * 100).roundToInt()}% = people slowed down, 8 new images per playback second (hold/repeat, no smoothing). " +
+            "SAVED VIDEO: recorded at ${"%.1f".format(SlowMotion.recordFps(slowRate))} source images/s, then retimed: a 6 s clip saves as ${"%.0f".format(6 / slowRate)} s, " +
+            "voice stretched without pitch change (voice setting applied once). Photo stays an instant still. Don't change motion while recording. " +
+            "LIVE PREVIEW / STREAM = BUFFERED EFFECT, not real time: on detected movement (or Slow now) the picture runs up to 2 s behind, then cuts back to now at rest " +
+            "(or skips ahead if there is no rest). The microphone stays live, so audio runs ahead of the picture during a burst. Camera, motion sensors and depth keep native speed."))
+          if (filter.slowStatus.isNotEmpty()) panel.addView(label(filter.slowStatus))
+        }
         panel.addView(label("Motion cadence = how many NEW images per second you see. Output stays 30 fps with fresh timestamps; " +
           "held images repeat. Real time and your voice are never sped up or delayed. 15 and 10 give the most even rhythm; " +
           "20/12/8 alternate hold lengths on a 30 fps stream. Move quickly and use bright light — a short shutter makes it crisper " +
@@ -1105,7 +1135,7 @@ class MainActivity : Activity(), ConnectChecker {
     val st = filter.stats
     val vfail = if (voiceOn && voice?.failed == true) " · ⛔ VOICE DSP FAILED — MUTED" else ""
     val vs = vf.statusText().let { if (it.isEmpty()) "" else "$it · " }
-    status.text = "$vs${profiles[profileIdx].name}$vfail · out ${"%.0f".format(st.ticksPerSec)} · unique ${"%.0f".format(st.uniquePerSec)} fps${if (filter.tempoStatus.isNotEmpty()) " · ${filter.tempoStatus} · picture delayed — audio live" else ""}${if (filter.bypass) " · RAW" else ""}${if (filter.materialStatus.isNotEmpty()) " · ${filter.materialStatus}" else ""}$rec$live$hot"
+    status.text = "$vs${profiles[profileIdx].name}$vfail · out ${"%.0f".format(st.ticksPerSec)} · unique ${"%.0f".format(st.uniquePerSec)} fps${if (filter.tempoStatus.isNotEmpty()) " · ${filter.tempoStatus} · picture delayed — audio live" else ""}${if (filter.slowStatus.isNotEmpty()) " · ${filter.slowStatus} · buffered effect, not real time" else ""}${if (filter.bypass) " · RAW" else ""}${if (filter.materialStatus.isNotEmpty()) " · ${filter.materialStatus}" else ""}$rec$live$hot"
     main.postDelayed(::tick, 500)
   }
 
