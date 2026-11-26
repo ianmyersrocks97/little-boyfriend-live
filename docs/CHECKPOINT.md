@@ -1,4 +1,12 @@
-# CHECKPOINT - 2026-11-25 (v0.14.0, branch w/perspective, Miniature Perspective Phases 0-5, all flags OFF by default)
+# CHECKPOINT - 2026-11-25 (v0.16.0 versionCode 17, branch w/lb016, Ian's plan docs/LB016_PLAN.md)
+
+**Base:** be8f9ce = live 0.15.0 (rollback target). Not pushed, not on the site. APK dist/moms-little-boyfriend-live-0.16.0.apk (debug key, same signer as 0.15.0) sha256 9ffc0fc7f41642a50ebdc9fb40032bf6c9cf1ab78f951fc9b7dd084345fde189, 92.3 MB.
+Lanes merged clean: w/lb016-look (A: Natural defaults + Reset, Material Size slider/uMatSize for every look), w/lb016-weave (B: Watercolor/Knitted/Corduroy/Corrugated Cardboard rebuilt as synthesis), w/lb016-topdown (C: TopDownController + on-screen Top-down button, lift fixes), w/lb016-slow (D: Slow 75%/50% + bounded live burst + slow export). Notes: docs/lb016/LANE_A..D.md.
+Merged tree: 269/269 unit tests, assembleDebug OK, 110/110 shader compiles (WebGL1+2, surface + legacy), topdown harness 19/19, 1.00x looks bit-identical except printed_comic 1/255.
+Gates: G0-G3 done on SwiftShader pixels; G4-G6 logic + harness only. Every phone item is BLOCKED (phone): look GPU cost (knit/watercolor heaviest), real ARCore depth readiness/lift/recenter thresholds, slow export encode + A/V sync (export is VFR ~22.5/15 fps nominal, 8 unique/s), live burst feel. Phone lists: docs/PERSPECTIVE_DEVICE_TESTS.md T1-T11, docs/lb016/LANE_D.md.
+Ship like 0.15.0 on Ian's go (signed releases.json + both cards).
+
+---# CHECKPOINT - 2026-11-25 (v0.14.0, branch w/perspective, Miniature Perspective Phases 0-5, all flags OFF by default)
 
 **Commit:** see `git log -1 w/perspective`. **Rollback = 04b503f** (live 0.13.0). Not pushed, not on the site.
 APK dist/LittleBoyfriendLIVE-0.14.0-debug.apk sha256 81f71d9dd8a5fdb3d0aeb7a0fff2feea164a5aa716b5d314dfec20d0b888e81f.
@@ -103,13 +111,13 @@ Emulator crashed on launch, so NO runtime smoke test of anything above: GL shade
 2. Coach-frame agent: replace temporary Photo/Saved/Gallery buttons; call controllers as-is.
 3. Gate C: ViewfinderReadiness (stub in IMPL_MAP_V2.md) + glass/zoom passes after FinishFilter order review (grain must stay last).
 
-# CHECKPOINT — 2026-11-23 (plan Rev 2)
+# CHECKPOINT â€” 2026-11-23 (plan Rev 2)
 
-**Repo:** D:/Repos/little-boyfriend-live · package `com.mominc.littleboyfriend` · v0.1.0
-**Pinned:** RootEncoder 2.8.1 = cca548ab7942ab50d34dede272d5da90d46c6b67 (JitPack) · AGP 9.3.2 · Gradle 9.7.1 · JDK 21 · compile/target SDK 37 · minSdk 29
+**Repo:** D:/Repos/little-boyfriend-live Â· package `com.mominc.littleboyfriend` Â· v0.1.0
+**Pinned:** RootEncoder 2.8.1 = cca548ab7942ab50d34dede272d5da90d46c6b67 (JitPack) Â· AGP 9.3.2 Â· Gradle 9.7.1 Â· JDK 21 Â· compile/target SDK 37 Â· minSdk 29
 
-## Done (Phases 1–2, Phase 3 basic)
-- Camera2 preview, 9:16 portrait, record → Movies/LittleBoyfriend (MediaStore).
+## Done (Phases 1â€“2, Phase 3 basic)
+- Camera2 preview, 9:16 portrait, record â†’ Movies/LittleBoyfriend (MediaStore).
 - MiniatureFilter: 4-level separable blur pyramid + band mask + unsharp + colour as one RootEncoder filter, so preview = record = stream.
 - Live motion cadence (P0): Cadence slot scheduler; Natural/20/15/12/10/8; LB preset = 15; one-tap Natural; counters.
 - Presets: 4 built-in + save/reset/lock, JSON copy/paste (schema 1, strict validation).
@@ -117,14 +125,14 @@ Emulator crashed on launch, so NO runtime smoke test of anything above: GL shade
 - Stream-key hygiene: RootEncoder Log calls rerouted to NoLog at build time (ASM) + R8 strips Log in release.
 - Thermal: status shown; CRITICAL stops record/stream.
 
-- **v0.2.0 Miniature Voice** (patch): exact +3…+6 oct (default +4) + separate Speech-friendly semitones; native Signalsmith DSP with anti-alias; 64 ms latency; bypass keeps timing; mute on failure. Host acceptance PASS; see VOICE_PATCH.md.
+- **v0.2.0 Miniature Voice** (patch): exact +3â€¦+6 oct (default +4) + separate Speech-friendly semitones; native Signalsmith DSP with anti-alias; 64 ms latency; bypass keeps timing; mute on failure. Host acceptance PASS; see VOICE_PATCH.md.
 
 ## Evidence
-DEVICE_TESTS.md + VOICE_PATCH.md. 22/22 unit tests; voice DSP host acceptance PASS. Emulator only — **no Pixel run yet**.
+DEVICE_TESTS.md + VOICE_PATCH.md. 22/22 unit tests; voice DSP host acceptance PASS. Emulator only â€” **no Pixel run yet**.
 
 ## Next
 1. Pixel 10 install + DEVICE_TESTS checklist + Voice tab self-test (band orientation, 15 fps cadence, A/V, thermal at 1080p).
 2. G0: Ian checks TikTok LIVE Center for an RTMPS URL/key (TIKTOK_GATE.md).
-3. Shutter 1/120–1/250 control (needs Camera2 manual sensor access beyond RootEncoder's API).
+3. Shutter 1/120â€“1/250 control (needs Camera2 manual sensor access beyond RootEncoder's API).
 4. 60 fps capture option; thermal downgrade ladder; foreground service only if background is needed.
 5. Release keystore (outside repo) + signed APK + SHA-256.
