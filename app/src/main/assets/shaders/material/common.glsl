@@ -8,6 +8,11 @@
 #define HP mediump
 #endif
 
+// ---- Material Size (LB 0.16.0). s = uMatSize (1 = authored). basePx = the look's authored unit in ref px; the result is s clamped so
+// basePx * result stays inside [loPx, hiPx] ref px (3 ref px = 2 px at 720x1280, 140 ref px = ~93 px). Returns s untouched whenever it already
+// fits, so 1.0x is bit-identical to the approved look. Constant cost: only changes where the unit lands, never loop counts.
+float msz(float s, float basePx, float loPx, float hiPx) { return clamp(s, loPx / basePx, hiPx / basePx); }
+
 float luma(vec3 c) { return dot(c, vec3(0.299, 0.587, 0.114)); }
 
 // tanh without the ES3 builtin; clamped so no driver returns NaN

@@ -11,8 +11,12 @@ uniform sampler2D uTex1;   // felt_wool
 uniform vec2 uSize;
 uniform float uRef;
 uniform float uAmt;
+uniform float uMatSize;   // Material Size: the driver scales SCELL (fibre repeat) by it; fuzz displacement scales here
+#define LBF_MATSIZE
+#define LBF_MS_LO 128.0
+#define LBF_MS_HI 2048.0
 varying vec2 vUv;
-const vec2 SCELL = vec2(512.0, 512.0);   // one fibre-atlas repeat = 512 ref px
+const vec2 SCELL = vec2(512.0, 512.0);   // one fibre-atlas repeat = 512 ref px at 1.0x
 const float SREL = 0.0;
 float fibre(vec2 p, float a, float scale, vec2 off) {
   float c = cos(a), s = sin(a);
@@ -30,7 +34,7 @@ vec3 look(vec2 pu, vec2 cuv, vec2 qq, float aa, out vec2 dh) {
   float fine = smoothstep(0.35, 0.8, length(sobelLuma(uPass3, vUv, ru * 0.8)));
   vec2 n1 = vec2(texture2D(uTex0, fp).r, texture2D(uTex0, fp + vec2(0.37, 0.71)).r) - 0.5;
   vec2 n2 = vec2(texture2D(uTex0, fp * 1.7 + 0.2).r, texture2D(uTex0, fp * 1.7 + vec2(0.55, 0.13)).r) - 0.5;
-  float amp = 5.0 * (0.6 + 0.4 * a) * (0.15 + e);
+  float amp = 5.0 * (0.6 + 0.4 * a) * (0.15 + e) * clamp(uMatSize, 0.35, 4.0);
   vec3 b = (texture2D(uPass3, vUv).rgb + texture2D(uPass3, vUv + n1 * ru * amp * 2.2).rgb + texture2D(uPass3, vUv + n2 * ru * amp * 2.2).rgb) / 3.0;
   float l = luma(b);
   float qd = (snoise(p * 0.006 + 5.3) * 0.5 + 0.5) * 3.0;

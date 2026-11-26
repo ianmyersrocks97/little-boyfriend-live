@@ -13,6 +13,7 @@ uniform sampler2D uTex1;   // felt_wool (generated strands, horizontal bias)
 uniform vec2 uSize;
 uniform float uRef;
 uniform float uAmt;   // 0..2, 1 = default: nap size/strength, plateau count and fuzz scale with it
+uniform float uMatSize;   // Material Size: felt tuft / fibre cluster footprint (ms_base/ms_strong prefilter + fibre scale)
 varying vec2 vUv;
 // fibre sample: rotate the ref-px coordinate by `a` (the strand atlas is horizontal-biased)
 float fibre(vec2 p, float a, float scale, vec2 off) {
@@ -22,21 +23,22 @@ float fibre(vec2 p, float a, float scale, vec2 off) {
 }
 void main() {
   float a = clamp(uAmt, 0.0, 2.0);
-  float ns = 1.0 + 0.55 * (a - 1.0);                // nap chunkiness: strands scale up at high strength
+  float k = clamp(uMatSize, 0.35, 4.0);
+  float ns = (1.0 + 0.55 * (a - 1.0)) * k;          // nap chunkiness: strands scale up at high strength and with Size
   vec2 ru = uRef / uSize;
   vec2 p = vUv * uSize / uRef;                       // ref-px space
-  vec2 fp = vUv * uSize / (512.0 * uRef * 1.5);
+  vec2 fp = vUv * uSize / (512.0 * uRef * 1.5 * k);
   float e = smoothstep(0.10, 0.36, length(sobelLuma(uPass3, vUv, ru * 1.5)));
   float fine = smoothstep(0.35, 0.8, length(sobelLuma(uPass3, vUv, ru * 0.8)));
   // fuzz: displace by the (static) fibre texture, only near boundaries
   vec2 n1 = vec2(texture2D(uTex0, fp).r, texture2D(uTex0, fp + vec2(0.37, 0.71)).r) - 0.5;
   vec2 n2 = vec2(texture2D(uTex0, fp * 1.7 + 0.2).r, texture2D(uTex0, fp * 1.7 + vec2(0.55, 0.13)).r) - 0.5;
-  float amp = 5.0 * (0.6 + 0.4 * a) * (0.15 + e);
+  float amp = 5.0 * (0.6 + 0.4 * a) * (0.15 + e) * k;
   vec3 b = (texture2D(uPass3, vUv).rgb + texture2D(uPass3, vUv + n1 * ru * amp * 2.2).rgb + texture2D(uPass3, vUv + n2 * ru * amp * 2.2).rgb) / 3.0;
   float l = luma(b);
   // fibre direction field: static, slowly varying (about 160 ref px). Rotating the atlas by a smooth per-pixel angle would swirl it
   // into whorls, so the angle snaps to 4 directions and two neighbouring directions are cross-faded instead (like the gouache brush).
-  float q = (snoise(p * 0.006 + 5.3) * 0.5 + 0.5) * 3.0;
+  float q = (snoise(p / k * 0.006 + 5.3) * 0.5 + 0.5) * 3.0;
   float qi = floor(min(q, 2.999)), qt = smoothstep(0.25, 0.75, q - qi);
   float a0 = qi * 0.7853982 - 0.4, a1 = (qi + 1.0) * 0.7853982 - 0.4;
   float f1 = mix(fibre(p, a0, 4.0 * ns, vec2(0.0)), fibre(p, a1, 4.0 * ns, vec2(0.0)), qt);

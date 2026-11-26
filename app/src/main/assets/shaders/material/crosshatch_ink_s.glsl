@@ -11,8 +11,12 @@ uniform sampler2D uTex1;   // hatch_b
 uniform sampler2D uTex2;   // paper_tooth
 uniform vec2 uSize;
 uniform float uRef;
+uniform float uMatSize;   // Material Size: the driver scales SCELL (hatch tile) by it, so spacing and line width scale together
+#define LBF_MATSIZE
+#define LBF_MS_LO 307.2
+#define LBF_MS_HI 3072.0
 varying vec2 vUv;
-const vec2 SCELL = vec2(768.0, 768.0);   // one hatch tile = 256 * 3 ref px, like the legacy screen mapping
+const vec2 SCELL = vec2(768.0, 768.0);   // one hatch tile = 256 * 3 ref px at 1.0x
 const float SREL = 0.0;
 vec2 rot(vec2 p, float a) { float c = cos(a), s = sin(a); return vec2(c * p.x - s * p.y, s * p.x + c * p.y); }
 float lv(vec3 h, float s) { return s < 0.3333 ? mix(1.0, h.r, s * 3.0) : s < 0.6667 ? mix(h.r, h.g, s * 3.0 - 1.0) : mix(h.g, h.b, s * 3.0 - 2.0); }

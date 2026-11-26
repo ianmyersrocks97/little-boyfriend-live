@@ -3,14 +3,16 @@
 // (both read, neither copied: theirs use mip-blurred taps / dynamic loops). Picks the lowest-variance sector mean.
 uniform sampler2D uSrc;
 uniform vec2 uSize;
+uniform float uMatSize;   // Material Size: brush footprint (tap spacing of the 7x7 kernel; constant 49 taps)
 varying vec2 vUv;
 void main() {
+  float k = clamp(uMatSize, 0.5, 3.0);
   vec2 px = 1.0 / uSize;
   vec3 m0 = vec3(0.0), m1 = vec3(0.0), m2 = vec3(0.0), m3 = vec3(0.0);
   vec3 s0 = vec3(0.0), s1 = vec3(0.0), s2 = vec3(0.0), s3 = vec3(0.0);
   for (int j = -3; j <= 3; j++) {
     for (int i = -3; i <= 3; i++) {
-      vec3 c = texture2D(uSrc, vUv + vec2(float(i), float(j)) * px * 1.3).rgb;
+      vec3 c = texture2D(uSrc, vUv + vec2(float(i), float(j)) * px * (1.3 * k)).rgb;
       vec3 q = c * c;
       if (i <= 0 && j <= 0) { m0 += c; s0 += q; }
       if (i >= 0 && j <= 0) { m1 += c; s1 += q; }

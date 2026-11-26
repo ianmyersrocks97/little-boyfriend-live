@@ -11,6 +11,7 @@ uniform sampler2D uTex1;   // hatch_b
 uniform sampler2D uTex2;   // paper_tooth
 uniform vec2 uSize;
 uniform float uRef;
+uniform float uMatSize;   // Material Size: hatch spacing + proportional line width
 varying vec2 vUv;
 vec2 rot(vec2 p, float a) { float c = cos(a), s = sin(a); return vec2(c * p.x - s * p.y, s * p.x + c * p.y); }
 float lv(vec3 h, float s) { return s < 0.3333 ? mix(1.0, h.r, s * 3.0) : s < 0.6667 ? mix(h.r, h.g, s * 3.0 - 1.0) : mix(h.g, h.b, s * 3.0 - 2.0); }
@@ -23,7 +24,7 @@ void main() {
   float fine = smoothstep(0.026, 0.06, p.a * 0.125);
   float tone = pow(max(p.g, 0.0), 0.62);
   float d = 1.0 - smoothstep(0.08, 0.92, tone);
-  vec2 px = vUv * uSize / (256.0 * 3.0 * uRef);
+  vec2 px = vUv * uSize / (256.0 * 3.0 * uRef * clamp(uMatSize, 0.4, 4.0));
   float a = lv(texture2D(uTex0, rot(px, 0.61)).rgb, smoothstep(0.02, 0.75, d));
   float b = lv(texture2D(uTex0, rot(px, -0.61) + 0.37).rgb, smoothstep(0.34, 1.0, d));
   float c = mix(1.0, texture2D(uTex1, px + 0.53).g, smoothstep(0.82, 1.0, d));

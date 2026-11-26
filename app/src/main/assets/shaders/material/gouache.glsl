@@ -10,23 +10,25 @@ uniform sampler2D uPass1;
 uniform sampler2D uTex0;   // brush (horizontal streaks)
 uniform vec2 uSize;
 uniform float uRef;
+uniform float uMatSize;   // Material Size: brush stroke / paint patch (ms_base prefilter + bristle scale + flow-field smoothing)
 varying vec2 vUv;
 vec2 rot(vec2 p, float a) { float c = cos(a), s = sin(a); return vec2(c * p.x - s * p.y, s * p.x + c * p.y); }
 float brush1(vec2 q, float a) { return texture2D(uTex0, rot(q, a) / (512.0 * uRef * 2.0)).r - 0.5; }
 // 180-degree symmetric: stroke direction is a line, not an arrow
 float brush(vec2 q, float a) { return (brush1(q, a) + brush1(q, a + 3.1415927)) * 0.9; }
 void main() {
+  float k = clamp(uMatSize, 0.4, 4.0);
   vec2 ru = uRef / uSize;
   vec3 b = texture2D(uPass1, vUv).rgb;
   float l = luma(b);
   float lc = 0.5 + (l - 0.5) * 0.82;
   vec3 c = saturate3(relight(b, lc * 0.92 + 0.08), 1.15);
-  vec2 g = sobelLuma(uPass1, vUv, ru * 5.0);
+  vec2 g = sobelLuma(uPass1, vUv, ru * 5.0 * k);
   float mag = length(g);
   float a = atan(g.y, g.x) + 1.5707963;                // along the edge
   float q = a / 0.78539816;
   float f = floor(q), t = fract(q);
-  vec2 px = vUv * uSize;
+  vec2 px = vUv * uSize / k;
   float oriented = mix(brush(px, f * 0.78539816), brush(px, (f + 1.0) * 0.78539816), smoothstep(0.15, 0.85, t));
   float fixedDir = brush(px, 0.35);
   float w = smoothstep(0.10, 0.45, mag) * 0.5;

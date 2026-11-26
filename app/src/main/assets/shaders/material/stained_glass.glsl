@@ -9,11 +9,13 @@ precision highp float;   // frame-anchored cell coordinates need fp32 (mediump =
 uniform sampler2D uPass1;
 uniform vec2 uSize;
 uniform float uRef;
+uniform float uMatSize;   // Material Size: glass pane size (lead came is proportional to the pane)
 varying vec2 vUv;
-const float PANE = 28.0;   // ref px per cell (22 was too busy at phone size: ~4 px panes in a 300 px tile)
+const float PANE = 28.0;   // ref px per cell at 1.0x (22 was too busy at phone size: ~4 px panes in a 300 px tile)
 vec2 seedOf(vec2 cell) { return cell + 0.5 + (hash22(cell + vec2(3.7, 9.1)) - 0.5) * 0.84; }
 void main() {
-  vec2 grid = uSize / (PANE * uRef);
+  float pn = PANE * msz(uMatSize, PANE, 4.0, 140.0);
+  vec2 grid = uSize / (pn * uRef);
   vec2 p = vUv * grid;
   vec2 ip = floor(p);
   float dmin = 1e9; vec2 sb = vec2(0.0); vec2 cb = vec2(0.0);
@@ -53,7 +55,7 @@ void main() {
   float bub = step(0.6, hb.x) * (smoothstep(0.11, 0.07, bd) - 0.6 * smoothstep(0.06, 0.02, bd));
   col = col * (1.0 + 0.35 * bub * inner) + 0.12 * bub * inner;
   // lead came: pane borders (3.6 ref px) + strong contours of the flattened base (sobel, 1.6 ref px ring)
-  float aa = 0.8 / PANE;
+  float aa = 0.8 / pn;
   // busy panes (faces, hands, room detail) get thinner pane lead so the contour lead carries the features
   float busy = smoothstep(0.10, 0.35, length(sobelLuma(uPass1, su, 4.0 * uRef / uSize)));
   float lw = (2.0 - 0.8 * busy) / PANE;

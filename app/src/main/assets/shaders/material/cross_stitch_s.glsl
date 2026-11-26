@@ -7,6 +7,8 @@ precision highp float;
 uniform sampler2D uSrc;
 uniform vec2 uSize;
 uniform float uRef;
+uniform float uMatSize;   // Material Size: the surface driver scales SCELL by it
+#define LBF_MATSIZE
 varying vec2 vUv;
 const vec2 SCELL = vec2(26.0, 26.0);
 const float SREL = 0.34;
