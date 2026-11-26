@@ -36,6 +36,16 @@ class PerspectiveStage(
   val controller = LiftController()
   private val camera = VirtualCamera()
   private val camCache = VirtualCamera(CacheConst.CACHE_TRANSLATION_CAP)
+  /** Top-down button path: translation cap that allows exactly 15 degrees (TopDownConst). The legacy Diag lift keeps the 8.6 degree camera. */
+  private val camTd = VirtualCamera(TopDownConst.CAP)
+  /** Readiness prober while the corrected view is not applied: same controller, result only reported, never rendered. */
+  private val prep = LiftController()
+  private var latchSerial = -1
+  private var latchedDepth = Float.NaN
+  private var zoom = 1f
+  private var tick = 0
+  private var lastLogMs = 0L
+  private val qBuf = FloatArray(4)
   /** Camera whose cap/solve is in force this frame (the cache raises the translation cap only while it backs the view). */
   private var solveCam = camera
   private val pivot = PivotEstimator()
@@ -203,17 +213,31 @@ class PerspectiveStage(
 
   override fun process(srcTex: Int, width: Int, height: Int, meta: FrameMeta?): Int {
     if (!PerspectiveFlags.surfaceCache && cacheBytes > 0) freeCacheGl()   // flag off: give the cache memory back
-    if (!PerspectiveFlags.depthMesh) return passThrough(srcTex, "off")
-    if (!vtfOk) return passThrough(srcTex, "no VTF", 0f)
-    if (failed != null) return passThrough(srcTex, "disabled", 0f)
+    if (!PerspectiveFlags.meshOn) return passThrough(srcTex, "off")
+    if (!vtfOk) return tdBlind(srcTex, meta, "no VTF", 0f)
+    if (failed != null) return tdBlind(srcTex, meta, "disabled", 0f)
     if (width != w || height != h) init(width, height) // size change: rebuild targets (also re-checks VTF)
-    if (!vtfOk || failed != null) return passThrough(srcTex, "disabled", 0f)
+    if (!vtfOk || failed != null) return tdBlind(srcTex, meta, "disabled", 0f)
     val t0 = clockMs()
     ladder.setCache(PerspectiveFlags.surfaceCache && cacheBroken == null)
     ladder.tick(t0, thermal)
-    if (!ladder.meshOn) return passThrough(srcTex, if (thermal) "thermal" else "Q1")
-    if (meta == null || !meta.depthLive) return passThrough(srcTex, "no depth")
+    if (!ladder.meshOn) return tdBlind(srcTex, meta, if (thermal) "thermal" else "Q1")
+    if (meta == null || !meta.depthLive) return tdBlind(srcTex, meta, "no depth")
     return try { render(srcTex, meta, t0) } catch (e: Exception) { fail(e); srcTex }
+  }
+
+  /** Top-down wanted but the mesh cannot run (VTF / thermal / Q1 / no depth): plain camera, and the controller is told geometry is NOT available. */
+  private fun tdBlind(src: Int, meta: FrameMeta?, why: String, cov: Float = 1f): Int {
+    val td = PerspectiveFlags.topDown
+    if (td != null && !PerspectiveFlags.virtualLift && meta != null) publish(td, meta, td.generation, 0f, 0f)
+    return passThrough(src, why, cov)
+  }
+
+  private fun publish(td: TopDownController, meta: FrameMeta, gen: Int, depthFraction: Float, reproj: Float) {
+    val c = meta.cameraToWorld
+    Quat.fromMatrix(c, qBuf)
+    td.update(TdSample(meta.timestampNs, qBuf[0], qBuf[1], qBuf[2], qBuf[3], if (meta.tracking) c[12] else Float.NaN, if (meta.tracking) c[13] else Float.NaN, if (meta.tracking) c[14] else Float.NaN,
+      meta.tracking, meta.depthAgeMs, depthFraction, reproj, gen))
   }
 
   private fun render(src: Int, meta: FrameMeta, t0: Long): Int {
@@ -226,12 +250,21 @@ class PerspectiveStage(
 
     var liftNow = 0f
     VirtualCamera.identity(matLift)
+    zoom = 1f
+    val td = PerspectiveFlags.topDown?.takeIf { !PerspectiveFlags.virtualLift }     // button path; the Diag "Virtual lift" toggle keeps the legacy path
+    val tdGen = td?.generation ?: 0
     var havePivot = false
-    if (PerspectiveFlags.virtualLift) {
+    var pz = Float.NaN
+    if (PerspectiveFlags.virtualLift || td != null) {
       readPivot(src)
       havePivot = pivot.valid
+      pz = pivot.depth
+      if (td != null && td.anchorSerial != latchSerial) {       // a new centre was committed: latch its pivot, refresh the depth focus distance once
+        latchSerial = td.anchorSerial; latchedDepth = if (pivot.valid) pivot.depth else Float.NaN; PerspectiveFlags.focusEpoch++
+      }
+      if (td != null && td.applyView && !latchedDepth.isNaN()) pz = latchedDepth
       if (havePivot) {
-        VirtualCamera.pivotPoint(pivot.depth, w, h, k[0], k[1], k[2], k[3], pivotCam)
+        VirtualCamera.pivotPoint(pz, w, h, k[0], k[1], k[2], k[3], pivotCam)
         VirtualCamera.upInCamera(meta.cameraToWorld, meta.upWorld, upCam)
       }
     }
@@ -239,33 +272,61 @@ class PerspectiveStage(
     cacheActive = false; orderN = 0
     if (PerspectiveFlags.surfaceCache && ladder.cacheOn) cacheActive = cachePrepare(src, meta, havePivot)
     else if (cache.count > 0) cache.clear()
-    solveCam = if (cacheActive) camCache else camera
-    if (PerspectiveFlags.virtualLift) {
+    solveCam = if (cacheActive) camCache else if (td != null) camTd else camera
+    var reproj = 1f
+    if (td != null) {
+      val want = TopDownPolicy.liftDeg(pitchDeg)
+      val safe = meta.tracking && havePivot && !thermal
+      controller.smoothMs = 300f
+      // while the corrected view is not applied, a cheap prober (every 3rd pose) measures what lift the geometry would support
+      if (!td.applyView && ++tick % 3 == 0) prep.update(t0, safe, want, solveCam.maxLiftDeg, probe.also { it.src = src })
+      liftNow = controller.update(t0, safe, if (td.applyView) want else 0f, solveCam.maxLiftDeg, probe.also { it.src = src })
+      reproj = if (want < LiftController.MIN_LIFT) 1f else ((if (td.applyView) controller.target else prep.target) / want).coerceIn(0f, 1f)
+      if (!safe) reproj = 0f
+      if (liftNow > 0f) liftNow = solveCam.solve(liftNow, pivotCam, upCam, matLift)
+    } else if (PerspectiveFlags.virtualLift) {
       liftNow = controller.update(t0, meta.tracking && havePivot && !thermal, PitchPolicy.liftDeg(pitchDeg), solveCam.maxLiftDeg, probe.also { it.src = src })
       if (liftNow > 0f) liftNow = solveCam.solve(liftNow, pivotCam, upCam, matLift)
     } else controller.reset()
+    zoom = if (liftNow > 0f) cropZoomFor(matLift, pz) else 1f
 
     renderFull(src, if (liftNow > 0f) matLift else matId)
     var cov = measureOutput()
     if (liftNow > 0f && (cov < controller.stay || !meter.centralOk)) {
       // a lifted frame that is broken is never shown, however smooth the controller wanted to be
-      controller.panic(); liftNow = 0f
+      controller.panic(); liftNow = 0f; zoom = 1f; reproj = 0f
       renderFull(src, matId); cov = measureOutput()
     }
     coverage = cov
     if (haveLive) { fillFrac = max(0f, cov - liveCov); haveLive = false; sampleFill = false }
     else if (!cacheActive) fillFrac = 0f
     if (cacheActive && ++fillTick >= 16) { sampleFill = true; fillTick = 0 }
-    note = if (liftNow > 0f) "lift" else if (PerspectiveFlags.virtualLift) "id" else "mesh"
+    note = if (liftNow > 0f) "lift" else if (PerspectiveFlags.virtualLift || td != null) "id" else "mesh"
     ladder.record((clockMs() - t0).toFloat())
+    if (td != null) {
+      publish(td, meta, tdGen, pivot.fraction, reproj)
+      if (PerspectiveFlags.debugLog && t0 - lastLogMs >= 500) { lastLogMs = t0; logTopDown(td, meta, reproj, liftNow) }
+    }
     return outTarget!!.tex
   }
+
+  /** Opt-in Diag log (plan 5.1 item 2). Numbers and states only: no camera frames, no depth images. */
+  private fun logTopDown(td: TopDownController, meta: FrameMeta, reproj: Float, applied: Float) {
+    Quat.fromMatrix(meta.cameraToWorld, qBuf)
+    val ypr = TopDownController.ypr(qBuf[0], qBuf[1], qBuf[2], qBuf[3])
+    android.util.Log.i("LBF-TD", "${td.debugLine()} tracking=${meta.tracking} depthLive=${meta.depthLive} depthAgeMs=${"%.0f".format(meta.depthAgeMs)} depthTs=${meta.depthTimestampNs} " +
+      "validDepth=${"%.2f".format(pivot.fraction)} reproj=${"%.2f".format(reproj)} cov=${"%.2f".format(coverage)} pitch=${"%.1f".format(ypr[0])} roll=${"%.1f".format(ypr[1])} yaw=${"%.1f".format(ypr[2])} " +
+      "wantDeg=${"%.1f".format(TopDownPolicy.liftDeg(pitchDeg))} appliedDeg=${"%.1f".format(applied)} zoom=${"%.2f".format(zoom)} epoch=${meta.sessionEpoch} grid=${ladder.grid} out=$note")
+  }
+
+  private fun cropZoomFor(m: FloatArray, pz: Float) = CropZoom.solve(m, pz, w, h, k[0], k[1], k[2], k[3])
 
   // ---- candidate probe: low-res mesh render at a trial lift, coverage from a tiny readback
   private val probe = object : CoverageProbe {
     var src = 0
     override fun coverage(liftDeg: Float): Float {
       solveCam.solve(liftDeg, pivotCam, upCam, matLift)
+      zoom = cropZoomFor(matLift, -pivotCam[2])
       val t = lowTarget!!
       drawMesh(src, t, matLift)
       if (cacheActive && orderN > 0) {
@@ -339,7 +400,7 @@ class PerspectiveStage(
     glUniform2f(p.u("uSize"), w.toFloat(), h.toFloat())
     glUniform4f(p.u("uK"), k[0], k[1], k[2], k[3])
     glUniform2f(p.u("uStep"), 1f / (gridNx - 1), 1f / (gridNy - 1))
-    glUniformMatrix4fv(p.u("uM"), 1, false, m, 0)
+    glUniformMatrix4fv(p.u("uM"), 1, false, m, 0); glUniform1f(p.u("uZoom"), zoom)
     glBindBuffer(GL_ARRAY_BUFFER, vbo); glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, ibo)
     val a = p.a("aGrid")
     glEnableVertexAttribArray(a); glVertexAttribPointer(a, 2, GL_FLOAT, false, 0, 0)
@@ -528,6 +589,7 @@ class PerspectiveStage(
     glUseProgram(p.id)
     glUniform2f(p.u("uKeySize"), kw.toFloat(), kh.toFloat()); glUniform4f(p.u("uKp"), k[0], k[1], k[2], k[3])
     glUniform2f(p.u("uOut"), w.toFloat(), h.toFloat()); glUniform2f(p.u("uStep"), 1f / (gridNx - 1), 1f / (gridNy - 1))
+    glUniform1f(p.u("uZoom"), zoom)
     glUniform1f(p.u("uConf"), ((CacheConst.OBS_REQUIRED - 1) * CacheConst.STEP_8 - 0.5f) / 255f); glUniform1f(p.u("uUseLive"), if (live != 0) 1f else 0f)
     glBindBuffer(GL_ARRAY_BUFFER, vbo); glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, ibo)
     val a = p.a("aGrid")
