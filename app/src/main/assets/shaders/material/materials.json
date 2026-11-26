@@ -232,19 +232,19 @@
    "status": "ship",
    "passes": [
     {
-     "frag": "base_h.glsl",
+     "frag": "weave_h1.glsl",
      "scale": 0.5
     },
     {
-     "frag": "base_v.glsl",
+     "frag": "weave_v1.glsl",
      "scale": 0.5
     },
     {
-     "frag": "strong_h.glsl",
+     "frag": "weave_h2.glsl",
      "scale": 0.5
     },
     {
-     "frag": "strong_v.glsl",
+     "frag": "weave_v2.glsl",
      "scale": 0.5
     },
     {
