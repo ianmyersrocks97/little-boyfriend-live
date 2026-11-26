@@ -1,46 +1,82 @@
 #ifdef GL_FRAGMENT_PRECISION_HIGH
 precision highp float;
 #endif
-// Knitted (single pass): stockinette. Columns of V stitches (two leaning yarn legs per stitch, rounded-cylinder shading, twisted-ply
-// stripes, fuzzy rim) on a frame-anchored grid; one colour per stitch from the source (area average, saturated, soft palette);
-// dark gap between legs and rows. Unlike matted `felt` the structure is a regular loop lattice, not fibre noise.
-// Reference: photo-art-filters-android knitting.frag (V of two leaning loops per cell); rewritten with segment SDFs.
-uniform sampler2D uSrc;
+// Knitted (LB 0.16 material synthesis, single screen-space pass after the knit_pre_h/knit_pre_v footprint averages). Offset rows of interlocking
+// V stitches (two rounded plied yarn legs per stitch); each stitch takes ONE colour, the area average over its footprint, so no photograph survives
+// under the yarn. Legs overlap the rows above/below with contact shadows, a dark recess shows between them, fuzzy rim. Frame-anchored grid, per-stitch
+// seeds (no flicker). uMatSize scales stitch width and height (28 x 32 ref px authored, clamped 3.5..100 ref px).
+uniform sampler2D uPass1;
 uniform vec2 uSize;
 uniform float uRef;
+uniform float uMatSize;
 varying vec2 vUv;
-const vec2 ST = vec2(28.0, 32.0);   // stitch size, ref px
+vec2 kST() { float w = clamp(28.0 * clamp(uMatSize <= 0.0 ? 1.0 : uMatSize, 0.25, 4.0), 3.5, 100.0); return vec2(w, w * 32.0 / 28.0); }
+// ---- shared stitch core (identical text in knit.glsl and knit_s.glsl; edit knit_core in both). Offset rows of interlocking V stitches.
+const float KHH = 32.0 / 28.0;   // stitch height in stitch widths
+const float KR = 0.225;           // yarn radius, stitch widths
+vec3 knitYarn(vec2 uv, vec2 id) {
+  vec3 s = texture2D(uPass1, clamp(uv, 0.0, 1.0)).rgb;          // area average over the stitch footprint (prefilter passes)
+  vec3 y = saturate3(s, 1.22);
+  y = mix(y, vec3(softQuant(y.r, 8.0, 0.2), softQuant(y.g, 8.0, 0.2), softQuant(y.b, 8.0, 0.2)), 0.5);
+  y = y * 0.92 + 0.045;                                          // dark stitches stay readable as yarn
+  return y * (0.92 + 0.16 * hash21(id + vec2(8.3, 1.9)));
+}
+// one yarn leg: shade (cylinder + side light + ply twist) and coverage; also the surface-relief height and gradient wrt u
+void knitLeg(vec2 u, vec2 a, vec2 b, float fz, float aa, float fd, out float m, out float sh, out float hgt, out vec2 grad) {
+  vec2 ba = b - a, pa = u - a;
+  float t = clamp(dot(pa, ba) / dot(ba, ba), 0.0, 1.0);
+  vec2 dv = pa - ba * t;
+  float d = length(dv);
+  m = 1.0 - smoothstep(KR * fz - aa, KR * fz + aa, d);
+  vec2 dir = normalize(ba);
+  float al = dot(pa, dir), ac = dot(pa, vec2(-dir.y, dir.x));
+  float k = clamp(d / KR, 0.0, 1.0);
+  float cyl = sqrt(1.0 - k * k);
+  float ply = 1.0 - fd * 0.10 + fd * 0.10 * sin(al * 24.0 - ac * 7.0);
+  sh = (0.52 + 0.62 * cyl - 0.20 * ac / KR + 0.14 * fd * pow(cyl, 5.0)) * ply;
+  hgt = 0.16 * cyl;
+  grad = -0.16 * (d / (KR * KR)) / max(cyl, 0.3) * dv / max(d, 1e-4);
+}
+vec3 knitShade(vec2 p, vec2 cuv0, vec2 cellUV, float aa, out vec2 dh) {
+  float fd = 1.0 - smoothstep(0.12, 0.4, aa);
+  vec2 c0 = floor(p) + 0.5;
+  vec3 col = knitYarn(cuv0, c0) * 0.34;                              // gap / recess under everything
+  float topH = 0.0;
+  vec2 topG = vec2(0.0);
+  for (int jr = 0; jr < 3; jr++) {                                   // upper row first, lower rows lie over it
+    float j = floor(p.y) + 1.0 - float(jr);
+    float off = 0.5 * mod(j, 2.0);
+    float ic = floor(p.x - off);
+    float nb = (p.x - off - ic) < 0.5 ? -1.0 : 1.0;
+    for (int kc = 0; kc < 2; kc++) {
+      float i = kc == 0 ? ic : ic + nb;
+      vec2 c = vec2(i + 0.5 + off, j + 0.5);
+      vec3 y = knitYarn(cuv0 + (c - c0) * cellUV, vec2(i, j));
+      vec2 u = vec2(p.x - c.x, (p.y - c.y) * KHH);
+      float fz = 1.0 + 0.09 * fd * snoise(p * vec2(5.0, 4.0) + vec2(i, j));
+      for (int lg = 0; lg < 2; lg++) {
+        float sd = lg == 0 ? -1.0 : 1.0;                             // left leg, then right leg (lies slightly over)
+        vec2 a = vec2(0.36 * sd, 0.60), b = vec2(0.02 * sd, -0.56);
+        float m, sh, hg; vec2 gr;
+        // contact shadow cast down-right onto whatever is beneath
+        vec2 ba = b - a; vec2 pa = u - vec2(0.07, -0.10) - a;
+        float ds = length(pa - ba * clamp(dot(pa, ba) / dot(ba, ba), 0.0, 1.0));
+        col *= 1.0 - 0.5 * (1.0 - smoothstep(KR * 0.8, KR * 1.7, ds));
+        knitLeg(u, a, b, fz, aa, fd, m, sh, hg, gr);
+        col = mix(col, y * sh * (1.0 + 0.04 * sd), m);
+        topH = mix(topH, hg, m); topG = mix(topG, gr, m);
+      }
+    }
+  }
+  col *= 1.0 + 0.05 * fd * snoise(p * vec2(11.0, 9.0));
+  dh = fd * vec2(topG.x, topG.y * KHH);
+  return col;
+}
 void main() {
-  vec2 grid = uSize / (ST * uRef);
+  vec2 st = kST();
+  vec2 grid = uSize / (st * uRef);
   vec2 p = vUv * grid;
-  vec2 c = clamp(floor(p), vec2(0.0), floor(grid));
-  vec2 f = p - c;
-  vec2 ctr = (c + 0.5) / grid, q = 0.3 / grid;
-  vec3 s = 0.28 * texture2D(uSrc, ctr).rgb + 0.18 * (texture2D(uSrc, ctr + vec2(q.x, q.y)).rgb + texture2D(uSrc, ctr + vec2(-q.x, q.y)).rgb
-         + texture2D(uSrc, ctr + vec2(q.x, -q.y)).rgb + texture2D(uSrc, ctr + vec2(-q.x, -q.y)).rgb);
-  vec2 h = hash22(c + vec2(8.3, 1.9));
-  vec3 yarn = saturate3(s, 1.2);
-  yarn = mix(yarn, vec3(softQuant(yarn.r, 8.0, 0.2), softQuant(yarn.g, 8.0, 0.2), softQuant(yarn.b, 8.0, 0.2)), 0.5);
-  yarn *= 0.94 + 0.12 * h.x;
-  vec2 u = vec2(f.x - 0.5, (f.y - 0.5) * ST.y / ST.x);   // cell units of stitch width, centred
-  float R = 0.27;
-  float fz = 1.0 + 0.10 * snoise(p * vec2(5.0, 4.0) + c);       // fuzzy rim
-  vec2 aL = vec2(-0.30, 0.44), bL = vec2(-0.03, -0.44), aR = vec2(0.30, 0.44), bR = vec2(0.03, -0.44);
-  float dL = sdSeg(u, aL, bL), dR = sdSeg(u, aR, bR);
-  float aa = 0.9 / ST.x;
-  float mL = 1.0 - smoothstep(R * fz - aa, R * fz + aa, dL);
-  float mR = 1.0 - smoothstep(R * fz - aa, R * fz + aa, dR);
-  // legs: cylinder shade + side light from the left + twisted ply stripes along the leg
-  vec2 dirL = normalize(bL - aL), dirR = normalize(bR - aR);
-  float alL = dot(u - aL, dirL), alR = dot(u - aR, dirR);
-  float acL = dot(u - aL, vec2(-dirL.y, dirL.x)), acR = dot(u - aR, vec2(-dirR.y, dirR.x));
-  float cylL = sqrt(clamp(1.0 - (dL / R) * (dL / R), 0.0, 1.0)), cylR = sqrt(clamp(1.0 - (dR / R) * (dR / R), 0.0, 1.0));
-  float shL = (0.50 + 0.66 * cylL) * (1.0 + 0.16 * acL / R) * (0.90 + 0.10 * sin(alL * 62.0 - acL * 14.0));
-  float shR = (0.50 + 0.66 * cylR) * (1.0 + 0.16 * acR / R) * (0.90 + 0.10 * sin(alR * 62.0 - acR * 14.0));
-  vec3 gap = yarn * 0.38;                                          // shadow between legs / rows
-  vec3 col = gap;
-  col = mix(col, yarn * shL, mL);
-  col = mix(col, yarn * shR * 1.04, mR);                           // right leg lies slightly over
-  col *= 1.0 + 0.05 * snoise(p * vec2(11.0, 9.0) + c * 3.0);
-  gl_FragColor = vec4(clamp(col, 0.0, 1.0), 1.0);
+  vec2 dh;
+  vec3 c = knitShade(p, (floor(p) + 0.5) / grid, 1.0 / grid, 0.8 / (st.x * uRef), dh);
+  gl_FragColor = vec4(clamp(c, 0.0, 1.0), 1.0);
 }

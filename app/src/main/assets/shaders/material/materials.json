@@ -326,6 +326,14 @@
    "status": "ship",
    "passes": [
     {
+     "frag": "knit_pre_h.glsl",
+     "scale": 0.25
+    },
+    {
+     "frag": "knit_pre_v.glsl",
+     "scale": 0.25
+    },
+    {
      "frag": "knit.glsl",
      "scale": 1.0
     }
