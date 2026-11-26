@@ -496,6 +496,14 @@
    "status": "ship",
    "passes": [
     {
+     "frag": "card_pre_h.glsl",
+     "scale": 0.25
+    },
+    {
+     "frag": "card_pre_v.glsl",
+     "scale": 0.25
+    },
+    {
      "frag": "cardboard.glsl",
      "scale": 1.0,
      "surf": true
