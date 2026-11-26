@@ -128,6 +128,14 @@ class TempoModel(val capacity: Int = 22) {
     return lastSel
   }
 
+  /** Slow-burst selection ([SlowBurst] owns the clock, this class only the ring): latest retained frame at or before [src]; never goes backwards. */
+  fun selectAt(src: Double): Long {
+    if (head < 0) return -1
+    var i = head; while (i > oldest() && tsOf(i) > src) i--
+    lastSel = maxOf(i, lastSel, oldest())
+    return lastSel
+  }
+
   companion object { const val MIN_HOLD = 0.125 }
 }
 
