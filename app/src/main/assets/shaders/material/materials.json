@@ -232,19 +232,19 @@
    "status": "ship",
    "passes": [
     {
-     "frag": "base_h.glsl",
+     "frag": "weave_h1.glsl",
      "scale": 0.5
     },
     {
-     "frag": "base_v.glsl",
+     "frag": "weave_v1.glsl",
      "scale": 0.5
     },
     {
-     "frag": "strong_h.glsl",
+     "frag": "weave_h2.glsl",
      "scale": 0.5
     },
     {
-     "frag": "strong_v.glsl",
+     "frag": "weave_v2.glsl",
      "scale": 0.5
     },
     {
@@ -325,6 +325,14 @@
    "name": "Knitted",
    "status": "ship",
    "passes": [
+    {
+     "frag": "knit_pre_h.glsl",
+     "scale": 0.25
+    },
+    {
+     "frag": "knit_pre_v.glsl",
+     "scale": 0.25
+    },
     {
      "frag": "knit.glsl",
      "scale": 1.0
@@ -438,6 +446,14 @@
    "status": "ship",
    "passes": [
     {
+     "frag": "cord_pre_h.glsl",
+     "scale": 0.25
+    },
+    {
+     "frag": "cord_pre_v.glsl",
+     "scale": 0.25
+    },
+    {
      "frag": "corduroy.glsl",
      "scale": 1.0,
      "surf": true
@@ -479,6 +495,14 @@
    "name": "Corrugated Cardboard",
    "status": "ship",
    "passes": [
+    {
+     "frag": "card_pre_h.glsl",
+     "scale": 0.25
+    },
+    {
+     "frag": "card_pre_v.glsl",
+     "scale": 0.25
+    },
     {
      "frag": "cardboard.glsl",
      "scale": 1.0,

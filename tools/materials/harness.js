@@ -130,6 +130,7 @@ class R {
       if ((l = u('uMatSize'))) gl.uniform1f(l, msz);
       if (cpx) { if ((l = u('uCell'))) gl.uniform2f(l, cpx[0], cpx[1]); if ((l = u('uGrid'))) gl.uniform2f(l, grid[0], grid[1]); }
       if ((l = u('uAmt'))) gl.uniform1f(l, H.amt === undefined ? 1 : H.amt);
+      if ((l = u('uMatSize'))) gl.uniform1f(l, H.matSize === undefined ? 1 : H.matSize);   // LB 0.16 Material Size multiplier, 1 = authored
       if (useSurf) {
         bind(9, surf.tex, 'uDepth');
         if ((l = u('uK'))) gl.uniform4f(l, surf.fx, surf.fy, surf.cx, surf.cy);
