@@ -7,8 +7,9 @@ precision highp float;
 uniform sampler2D uSrc;
 uniform vec2 uSize;
 uniform float uRef;
+uniform float uMatSize;   // Material Size: brick + stud cell
 varying vec2 vUv;
-const float BR = 19.0;   // ref px per brick
+const float BR = 19.0;   // ref px per brick at 1.0x
 vec3 pal(vec3 c) {
   vec3 best = vec3(0.93, 0.93, 0.90); float bd = 9.0;
 #define PC(r, g, b) { vec3 k = vec3(r, g, b); vec3 e = c - k; float d = dot(e, e); if (d < bd) { bd = d; best = k; } }
@@ -20,7 +21,8 @@ vec3 pal(vec3 c) {
   return best;
 }
 void main() {
-  vec2 grid = uSize / (BR * uRef);
+  float bl = BR * msz(uMatSize, BR, 3.0, 140.0);
+  vec2 grid = uSize / (bl * uRef);
   vec2 p = vUv * grid;
   vec2 c = clamp(floor(p), vec2(0.0), floor(grid));
   vec2 f = p - c - 0.5;
@@ -29,7 +31,7 @@ void main() {
          + texture2D(uSrc, ctr + vec2(q.x, -q.y)).rgb + texture2D(uSrc, ctr + vec2(-q.x, -q.y)).rgb);
   vec3 base = pal(saturate3((s - 0.5) * 1.12 + 0.5, 1.2) + (hash22(c + vec2(2.0, 6.0)).x - 0.5) * 0.05);   // +-2.5% fixed per-cell dither so smooth ramps break into mixed bricks
   vec2 L = normalize(vec2(-1.0, 1.0));               // light from the upper left (uv y up)
-  float aa = 0.8 / BR;
+  float aa = 0.8 / bl;
   vec2 a = abs(f);
   float edge = 0.5 - max(a.x, a.y);                   // distance to the brick edge
   float rimB = 1.0 - smoothstep(0.0, 0.08, edge);

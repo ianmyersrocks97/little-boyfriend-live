@@ -10,18 +10,21 @@ uniform sampler2D uPass1;
 uniform sampler2D uTex0;   // paper_tooth
 uniform vec2 uSize;
 uniform float uRef;
+uniform float uMatSize;   // Material Size: crayon stroke width/length (ms_base prefilter + stroke fields); paper tooth stays fixed
 varying vec2 vUv;
 void main() {
+  float k = clamp(uMatSize, 0.4, 4.0);
   vec2 pr = vUv * uSize / uRef;                           // ref px, frame anchored
+  vec2 ps = pr / k;                                       // stroke space
   vec3 b = texture2D(uPass1, vUv).rgb;
   vec3 c = saturate3(b, 1.3);
   c = mix(c, vec3(softQuant(c.r, 7.0, 0.2), softQuant(c.g, 7.0, 0.2), softQuant(c.b, 7.0, 0.2)), 0.6);
   c = clamp(c * 1.04, 0.0, 1.0);
   float tooth = texture2D(uTex0, pr / 768.0).r;           // ~1.5 ref px grain
-  float fld = snoise(pr * 0.0035 + 3.0);                  // which stroke direction (low frequency)
+  float fld = snoise(ps * 0.0035 + 3.0);                  // which stroke direction (low frequency)
   float ang = fld > 0.0 ? 0.62 : -0.78;
   vec2 dir = vec2(cos(ang), sin(ang)), per = vec2(-dir.y, dir.x);
-  float al = dot(pr, dir), ac = dot(pr, per);
+  float al = dot(ps, dir), ac = dot(ps, per);
   float str = snoise(vec2(ac * 0.085, al * 0.0055) + 11.0) * 0.6 + snoise(vec2(ac * 0.31, al * 0.02) + 4.0) * 0.4;
   float sat = max(c.r, max(c.g, c.b)) - min(c.r, min(c.g, c.b));
   float pressure = 0.52 + 0.45 * (1.0 - luma(c)) + 0.35 * sat;
@@ -31,7 +34,7 @@ void main() {
   vec3 col = mix(paper, mix(paper, c, 0.45) * (0.96 + 0.06 * tooth), smoothstep(0.10, 0.40, cover));   // thin wax tint
   col = mix(col, wax, smoothstep(0.35, 0.80, cover));
   // bold soft outline: sobel of the flattened base, wide ring, broken up by the paper tooth like a pressed crayon edge
-  vec2 g = sobelLuma(uPass1, vUv, 2.4 * uRef / uSize);
+  vec2 g = sobelLuma(uPass1, vUv, 2.4 * uRef * k / uSize);
   float e = smoothstep(0.14, 0.42, length(g)) * (0.62 + 0.55 * tooth);
   col = mix(col, c * 0.28 + 0.03, clamp(e, 0.0, 0.85));
   gl_FragColor = vec4(clamp(col, 0.0, 1.0), 1.0);

@@ -86,7 +86,7 @@ class LookTest {
     val old = Look.BUILT_IN[Look.LEGACY_STRONGER]!!
     for (k in listOf("saturation", "contrast", "gamma", "exposure", "cadence", "speed")) assertEquals(k, old[Look.idx(k)], r[Look.idx(k)], 0f)
     val s = Look.BUILT_IN["Strong Miniature"]!!
-    assertEquals(1.75f, s[Look.idx("grain")]); assertEquals(Look.DEFAULT, "Strong Miniature")
+    assertEquals(1.75f, s[Look.idx("grain")]); assertEquals(Look.STRONG, "Strong Miniature"); assertEquals("Natural", Look.DEFAULT)   // 0.16.0: factory default moved to Natural
     for (i in 0 until Look.N) if (Look.PARAMS[i].key != "grain") assertEquals(r[i], s[i], 0f)
   }
 

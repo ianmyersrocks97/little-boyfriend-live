@@ -10,13 +10,16 @@ uniform sampler2D uPass1;
 uniform sampler2D uTex0;   // paper_tooth
 uniform vec2 uSize;
 uniform float uRef;
+uniform float uMatSize;   // Material Size: gouge line pitch + cut length (ms_base prefilter); paper tooth stays fixed
 varying vec2 vUv;
 void main() {
+  float k = clamp(uMatSize, 0.35, 4.0);
   vec2 pr = vUv * uSize / uRef;
+  vec2 ps = pr / k;                                                        // carve space
   float t = pow(clamp(luma(texture2D(uPass1, vUv).rgb), 0.0, 1.0), 0.95);
   float tooth = texture2D(uTex0, pr / 768.0).r;
   vec2 dir = vec2(0.848, 0.530), per = vec2(-0.530, 0.848);
-  float al = dot(pr, dir), ac = dot(pr, per);
+  float al = dot(ps, dir), ac = dot(ps, per);
   float wob = 1.6 * snoise(vec2(al * 0.012, ac * 0.02) + 5.0);               // ref px of line wobble
   float cell = (ac + wob) / 11.0;
   float id = floor(cell), fy = fract(cell);
@@ -24,11 +27,11 @@ void main() {
   float brk = snoise(vec2(al * 0.010, id * 7.3));                           // breaks the line into short cuts
   float w = 0.5 * clamp((0.72 - t) / 0.30, 0.0, 1.0);                        // ink half-width: 0 at light mid-tone .. full at dark mid-tone
   w *= smoothstep(-0.55, -0.10, brk + 0.9 * (0.72 - t));                    // darker = fewer breaks
-  float aa = 0.9 / 11.0;
+  float aa = 0.9 / (11.0 * k);
   float gouge = 1.0 - smoothstep(w - aa * 0.5, w + aa * 0.5, abs(lineT));
   gouge *= step(0.001, w);
   float solid = 1.0 - smoothstep(0.24, 0.34, t);                             // solid ink in the darks
-  vec2 g = sobelLuma(uPass1, vUv, 1.7 * uRef / uSize);
+  vec2 g = sobelLuma(uPass1, vUv, 1.7 * uRef * k / uSize);
   float key = smoothstep(0.17, 0.34, length(g)) * 0.95;
   float nick = step(0.62, snoise(vec2(al * 0.05, ac * 0.4) + 9.0)) * smoothstep(0.55, 0.9, t) * 0.55;   // few cuts in the lights
   float ink = clamp(max(max(solid, gouge), max(key, nick)), 0.0, 1.0);

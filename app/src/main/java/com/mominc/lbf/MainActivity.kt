@@ -152,7 +152,9 @@ class MainActivity : Activity(), ConnectChecker {
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
     // New installs (nothing saved yet) get the new factory default; anyone with saved state keeps what they had.
-    if (!prefs.contains("preset")) prefs.edit().putString("preset", if (prefs.all.isEmpty()) Look.DEFAULT else Look.LEGACY_STRONGER).apply()
+    // Versioned Natural defaults: fresh install -> Natural (+5.00 st voice); only the untouched old factory look migrates; saved choices survive.
+    LookDefaults.migrate(prefs.all).let { ed -> if (ed.isNotEmpty()) prefs.edit().also { e -> ed.forEach { (k, v) -> when (v) { is String -> e.putString(k, v); is Int -> e.putInt(k, v); is Float -> e.putFloat(k, v); else -> {} } } }.apply() }
+    if (!prefs.contains("preset")) prefs.edit().putString("preset", Look.LEGACY_STRONGER).apply()
     presetName = prefs.getString("preset", Look.DEFAULT)!!
     mono = prefs.getBoolean("bw", false); finish.mono = mono
     // v0.2.0 stored the 15 Hz look as "Little Boyfriend"; it is now "Classic" (unless the user saved a custom preset by that name).
@@ -618,6 +620,7 @@ class MainActivity : Activity(), ConnectChecker {
     filter.materialRegistry = reg; filter.materialDebug = debug
     filter.materialId = reg.resolve(prefs.getString("materialId", null), debug).id // old prefs / unknown id -> original
     filter.materialAmt = MaterialAmt.clamp(prefs.getFloat(MaterialAmt.prefKey(filter.materialId), MaterialAmt.DEFAULT))
+    filter.materialSize = MaterialSize.clamp(prefs.getFloat(MaterialSize.PREF, MaterialSize.DEFAULT)) // one global value, kept across look changes
   }
 
   private fun materialName(id: String) = filter.materialRegistry.resolve(id, filter.materialDebug).name
@@ -658,10 +661,38 @@ class MainActivity : Activity(), ConnectChecker {
         ends.addView(label("Extreme").apply { gravity = Gravity.END }, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
         box.addView(ends)
         box.addView(btn("Reset strength to 1.00") { filter.materialAmt = MaterialAmt.DEFAULT; prefs.edit().remove(MaterialAmt.prefKey(cur)).apply(); fill() })
+        // Material Size: one global log slider (0.25x..4x) right under Strength; hidden for Original (the whole block is inside the non-Original branch)
+        box.addView(sizeSlider())
+        val sizeEnds = row()
+        sizeEnds.addView(label("Tiny"), LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+        sizeEnds.addView(label("Default").apply { gravity = Gravity.CENTER }, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+        sizeEnds.addView(label("Huge").apply { gravity = Gravity.END }, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+        box.addView(sizeEnds)
+        box.addView(btn("Reset size to 1.00x") { filter.materialSize = MaterialSize.DEFAULT; prefs.edit().remove(MaterialSize.PREF).apply(); fill() })
       }
       box.addView(btn("✕ Close") { dlg.dismiss() })
     }
     fill(); dlg.show()
+  }
+
+  /** Material Size slider: position t 0..1 maps to size = 2^(4t - 2). Moving it only updates a uniform (no recompile) and persists the global value. */
+  private fun sizeSlider(): View {
+    val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(0, 6, 0, 6) }
+    val l = TextView(this).apply { setTextColor(Color.WHITE); textSize = 13f; text = MaterialSize.label(filter.materialSize) }
+    val sb = SeekBar(this).apply {
+      max = 1000; progress = (MaterialSize.toT(filter.materialSize) * 1000).roundToInt(); minimumHeight = dp(40)
+      setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+        override fun onProgressChanged(s: SeekBar?, p: Int, fromUser: Boolean) {
+          if (!fromUser) return
+          val v = MaterialSize.fromT(p / 1000f).let { if (kotlin.math.abs(it - 1f) < 0.02f) 1f else it } // snap to the authored 1.00x
+          filter.materialSize = v; l.text = MaterialSize.label(v); prefs.edit().putFloat(MaterialSize.PREF, v).apply()
+        }
+        override fun onStartTrackingTouch(s: SeekBar?) {}
+        override fun onStopTrackingTouch(s: SeekBar?) {}
+      })
+    }
+    box.addView(l); box.addView(sb)
+    return box
   }
 
   private fun cycleStrip() { stripMode = FramePalette.nextStrip(stripMode); prefs.edit().putString("stripMode", stripMode.name).apply(); applyFrame() }
@@ -737,6 +768,7 @@ class MainActivity : Activity(), ConnectChecker {
             values = values.copyOf().also { it[i] = x }; pushLook()
           })
         }
+        panel.addView(btn("Reset to Natural") { selectPreset(Look.NATURAL); intensity = 1f; prefs.edit().putFloat("intensity", 1f).apply(); pushLook(); showTab("Look") })
         panel.addView(toggle("Black & White (picture + frame; colours stay saved)", mono) { mono = it; finish.mono = it; prefs.edit().putBoolean("bw", it).apply() })
         panel.addView(TextView(this).apply {
           setTextColor(Color.LTGRAY); textSize = 11f

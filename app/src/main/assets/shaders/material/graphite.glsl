@@ -11,6 +11,7 @@ uniform sampler2D uTex1;   // hatch_b: R,G,B = tone levels 3,4,5 (dark), cross-h
 uniform sampler2D uTex2;   // paper_tooth
 uniform vec2 uSize;
 uniform float uRef;
+uniform float uMatSize;   // Material Size: hatch stroke spacing (line width proportional)
 varying vec2 vUv;
 vec2 rot(vec2 p, float a) { float c = cos(a), s = sin(a); return vec2(c * p.x - s * p.y, s * p.x + c * p.y); }
 // s: 0 = paper .. 1 = densest of the three tiles
@@ -29,7 +30,7 @@ void main() {
   float floorTone = fine * (1.0 - smoothstep(0.10, 0.22, c0));      // solid graphite for pupils / nostrils / mouth interior
   float tone = pow(max(p.g, 0.0), 0.5);
   float d = 1.0 - smoothstep(0.18, 0.78, tone);          // 0 = clean paper, 1 = darkest
-  vec2 px = vUv * uSize / (256.0 * 3.0 * uRef);
+  vec2 px = vUv * uSize / (256.0 * 3.0 * uRef * clamp(uMatSize, 0.4, 4.0));
   float a = lv(texture2D(uTex0, rot(px, 0.61)).rgb, smoothstep(0.02, 0.75, d));
   float b = lv(texture2D(uTex0, rot(px, -0.61) + 0.37).rgb, smoothstep(0.38, 1.0, d));
   float c = mix(1.0, texture2D(uTex1, px + 0.53).g, smoothstep(0.85, 1.0, d));

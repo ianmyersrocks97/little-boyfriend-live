@@ -8,10 +8,12 @@ precision highp float;
 uniform sampler2D uSrc;
 uniform vec2 uSize;
 uniform float uRef;
+uniform float uMatSize;   // Material Size: X-stitch cell
 varying vec2 vUv;
-const float CELL = 26.0;   // ref px per stitch
+const float CELL = 26.0;   // ref px per stitch at 1.0x
 void main() {
-  vec2 grid = uSize / (CELL * uRef);
+  float cl = CELL * msz(uMatSize, CELL, 3.0, 140.0);
+  vec2 grid = uSize / (cl * uRef);
   vec2 p = vUv * grid;
   vec2 c = clamp(floor(p), vec2(0.0), floor(grid));
   vec2 f = p - c;
@@ -27,7 +29,7 @@ void main() {
   vec2 ed = min(f, 1.0 - f);
   cloth *= 0.90 + 0.10 * smoothstep(0.0, 0.10, min(ed.x, ed.y));
   cloth *= 1.0 - 0.5 * (1.0 - smoothstep(0.05, 0.17, length(ed)));
-  float aa = 0.7 / CELL;
+  float aa = 0.7 / cl;
   float r = 0.20;
   float d1 = sdSeg(f, vec2(0.16, 0.16), vec2(0.84, 0.84));      // '/' (top stitch)
   float d2 = sdSeg(f, vec2(0.16, 0.84), vec2(0.84, 0.16));      // '\' (under)

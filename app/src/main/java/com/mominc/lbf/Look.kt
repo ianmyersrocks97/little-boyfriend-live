@@ -46,6 +46,7 @@ object Look {
   // Columns follow PARAMS order; first 13 are the schema-1 columns. Starting values, not calibrated.
   private fun v1(vararg v: Float) = v + floatArrayOf(0f, 0f, 0f, 0f, 0f, 1.5f, 1f) // schema-2 tail = neutral colour, no grain, 1x
   val BUILT_IN: LinkedHashMap<String, FloatArray> = linkedMapOf(
+    NATURAL to LookDefaults.naturalValues(),
     "Strong Miniature" to strong(1.75f),
     "Strong Miniature — Reference" to strong(1f),
     // Stronger miniature (plan v2 §5/§6/§7): 10 Hz poses, 1.5x saved speed, indoor colour (cool the warm room,
@@ -73,7 +74,11 @@ object Look {
   const val CLASSIC = "Classic"
   /** Previous factory default; kept as a built-in and as the default for installs that already had a saved choice. */
   const val LEGACY_STRONGER = "Stronger miniature"
-  const val DEFAULT = "Strong Miniature"
+  /** Previous factory default (0.15.0 and older). Still a built-in; see [LookDefaults.migrate]. */
+  const val STRONG = "Strong Miniature"
+  /** Approved natural camera look (LB 0.16.0 plan section 2): fresh-install default + the target of "Reset to Natural". */
+  const val NATURAL = LookDefaults.NATURAL
+  const val DEFAULT = NATURAL
 
   /** Intensity master: 0 = neutral look, 1 = preset. Geometry and motion cadence are not interpolated
    *  (motion has its own one-tap Natural bypass, plan v2 §5.5). */
@@ -113,5 +118,48 @@ object Look {
       require(x.isFinite() && x >= p.min && x <= p.max) { "${p.key} out of range" }
       x
     }
+  }
+}
+
+/**
+ * THE versioned source of the approved Natural defaults (LB 0.16.0 plan section 2). Preview, export, fresh install and "Reset to Natural" all read
+ * [naturalValues] (through Look.BUILT_IN). Motion cadence and saved speed are deliberately the previous factory values (10 fps / 1.5x): the plan keeps the
+ * factory motion default. Strength defaults are per-look prefs and are not touched.
+ */
+object LookDefaults {
+  /** Bump when the approved numbers change; [migrate] stamps it into prefs. */
+  const val VERSION = 1
+  const val PREF_VERSION = "lookDefaultsV"
+  const val NATURAL = "Natural"
+  /** The previous untouched factory preset name. */
+  const val OLD_FACTORY = "Strong Miniature"
+  /** Fresh-install voice default (semitones). Saved voices are never rewritten. */
+  const val VOICE_SEMI = 5f
+
+  private val NATURAL_BY_KEY = mapOf(
+    // tilt-shift / optical
+    "focusY" to .54f, "focusWidth" to .27f, "feather" to .20f, "top" to .75f, "bottom" to .85f, "radius" to 48f, "angle" to 2.70f,
+    // colour + film
+    "saturation" to 1.34f, "contrast" to 1.21f, "gamma" to .99f, "exposure" to -.09f, "sharpness" to .23f,
+    "temperature" to -.13f, "tint" to .14f, "vibrance" to .25f, "rolloff" to .06f, "grain" to 1.16f, "grainSize" to 1.5f,
+    // unchanged factory motion
+    "cadence" to 10f, "speed" to 1.5f,
+  )
+
+  fun naturalValues() = FloatArray(Look.PARAMS.size) { i -> NATURAL_BY_KEY.getValue(Look.PARAMS[i].key) }
+
+  /**
+   * Prefs edits to apply once at startup. [saved] = a snapshot of all prefs.
+   *  - already at this version: nothing.
+   *  - fresh install (no prefs at all): preset = Natural, voice = +5.00 st, stamp.
+   *  - existing install: only the provably untouched old factory look moves to Natural (saved preset is the old factory preset, no saved intensity,
+   *    no custom preset overriding that name). Anything else (other preset, customised intensity, custom presets, voice, B&W, colours) is kept; only the stamp is written.
+   */
+  fun migrate(saved: Map<String, Any?>): Map<String, Any?> {
+    if ((saved[PREF_VERSION] as? Int ?: 0) >= VERSION) return emptyMap()
+    if (saved.isEmpty()) return mapOf("preset" to NATURAL, "voiceSemi" to VOICE_SEMI, PREF_VERSION to VERSION)
+    val customOverrides = runCatching { JSONObject(saved["custom"] as? String ?: "{}").has(OLD_FACTORY) }.getOrDefault(true)
+    val untouched = saved["preset"] == OLD_FACTORY && !saved.containsKey("intensity") && !customOverrides
+    return if (untouched) mapOf("preset" to NATURAL, PREF_VERSION to VERSION) else mapOf(PREF_VERSION to VERSION)
   }
 }

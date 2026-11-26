@@ -8,15 +8,17 @@ precision highp float;   // frame-anchored tile coordinates need fp32
 uniform sampler2D uSrc;
 uniform vec2 uSize;
 uniform float uRef;
+uniform float uMatSize;   // Material Size: tessera size (grout + bevel stay proportional)
 varying vec2 vUv;
-const float TILE = 26.0;   // ref px
+const float TILE = 26.0;   // ref px at 1.0x
 vec3 tileCol(vec2 c, vec2 grid) {
   vec2 ctr = (c + 0.5) / grid, q = 0.3 / grid;
   return 0.28 * texture2D(uSrc, ctr).rgb + 0.18 * (texture2D(uSrc, ctr + vec2(q.x, q.y)).rgb + texture2D(uSrc, ctr + vec2(-q.x, q.y)).rgb
        + texture2D(uSrc, ctr + vec2(q.x, -q.y)).rgb + texture2D(uSrc, ctr + vec2(-q.x, -q.y)).rgb);
 }
 void main() {
-  vec2 grid = uSize / (TILE * uRef);
+  float tl = TILE * msz(uMatSize, TILE, 3.0, 140.0);
+  vec2 grid = uSize / (tl * uRef);
   vec2 p = vUv * grid;
   vec2 c = clamp(floor(p), vec2(0.0), floor(grid));
   vec2 f = p - c - 0.5;
@@ -25,7 +27,7 @@ void main() {
   col = mix(col, vec3(softQuant(col.r, 8.0, 0.2), softQuant(col.g, 8.0, 0.2), softQuant(col.b, 8.0, 0.2)), 0.55);   // limited glaze palette
   col *= 0.93 + 0.20 * h.y;                                  // per-tile tone
   col += (vec3(h.x, h.y, h.x) - 0.5) * 0.05;                 // per-tile hue nudge
-  float aa = 0.8 / TILE;
+  float aa = 0.8 / tl;
   float half_ = 0.5 - 1.5 / TILE - 0.03 * h.x;               // tile half size: grout ~2.4 ref px plus wobble
   float d = sdRBox(f - (h - 0.5) * 0.05, vec2(half_), 0.13);
   float inside = 1.0 - smoothstep(-aa, aa, d);

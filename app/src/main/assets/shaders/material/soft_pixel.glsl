@@ -7,6 +7,7 @@ precision highp float;   // screen-space tile/grid coordinates need fp32 (medium
 uniform sampler2D uSrc;
 uniform vec2 uSize;
 uniform float uRef;
+uniform float uMatSize;   // Material Size: pixel block width AND height
 varying vec2 vUv;
 const float CELLS_X = 96.0;      // m1 was 180: cells shrank to ~2 px once the aperture scales the image. 96 -> ~3.3 css px on a 412 phone
 vec3 cell(vec2 c, vec2 grid) {
@@ -16,9 +17,10 @@ vec3 cell(vec2 c, vec2 grid) {
                + texture2D(uSrc, ctr + vec2(-q.x, q.y)).rgb + texture2D(uSrc, ctr + vec2(q.x, q.y)).rgb);
 }
 void main() {
-  vec2 grid = vec2(CELLS_X, floor(CELLS_X * uSize.y / uSize.x + 0.5));
+  float sz = msz(uMatSize, uSize.x / CELLS_X / uRef, 3.0, 140.0);   // block in ref px, 2 px .. ~93 px at 720
+  vec2 grid = vec2(CELLS_X, floor(CELLS_X * uSize.y / uSize.x + 0.5)) / sz;   // fractional grid: the last block is partial
   vec2 p = vUv * grid;
-  vec2 c = clamp(floor(p), vec2(0.0), grid - 1.0);
+  vec2 c = clamp(floor(p), vec2(0.0), ceil(grid) - 1.0);
   vec2 f = p - c;
   float cellPx = uSize.x / grid.x;                 // output px per cell
   float w = clamp(1.0 * uRef / cellPx, 0.02, 0.5);   // soft edge width in cell units

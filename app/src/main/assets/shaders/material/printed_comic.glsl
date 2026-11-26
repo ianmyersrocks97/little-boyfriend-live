@@ -8,6 +8,7 @@ uniform sampler2D uPass1;
 uniform sampler2D uTex0;   // paper_tooth
 uniform vec2 uSize;
 uniform float uRef;
+uniform float uMatSize;   // Material Size: halftone dot pitch
 varying vec2 vUv;
 void main() {
   vec2 ru = uRef / uSize;
@@ -20,7 +21,7 @@ void main() {
   float e2 = smoothstep(0.20, 0.44, length(sobelLuma(uPass1, vUv, ru * 2.2)));
   float ink = max(e, e2 * 0.7);
   // halftone, pitch P output px, rotated 45 deg, in output pixels so it is stable and scale-correct
-  float P = 12.0 * uRef;
+  float P = 12.0 * uRef * msz(uMatSize, 12.0, 3.0, 140.0);
   vec2 q = vUv * uSize;
   vec2 r = vec2(q.x + q.y, q.y - q.x) * 0.70710678 / P;
   vec2 d = fract(r) - 0.5;

@@ -107,7 +107,9 @@ class R {
     gl.bindBuffer(gl.ARRAY_BUFFER, this.buf); gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
     const outs = [];
     // cell materials (MaterialGrid): cell px at this pose, grid passes render one texel per cell
-    const sh = Math.min(outW, outH), cpx = m.cell ? m.cell.map(c => Math.max(4, Math.round(c * sh / 1080))) : null;
+    const sh = Math.min(outW, outH), msz = H.size === undefined ? 1 : H.size;
+    // MaterialGrid.cellPx(cell, short, size): size scales both axes, floor 4 px, cap 2/15 of the short edge (96 px at 720)
+    const cpx = m.cell ? m.cell.map(c => Math.max(4, Math.min(Math.round(c * sh / 1080 * msz), Math.max(4, Math.round(sh * 2 / 15))))) : null;
     const grid = cpx ? [Math.ceil(outW / cpx[0]), Math.ceil(outH / cpx[1])] : null;
     m.passes.forEach((ps, k) => {
       const useSurf = !!(surf && m.surface && k === m.passes.length - 1);
@@ -125,6 +127,7 @@ class R {
       if ((l = u('uSize'))) gl.uniform2f(l, w, h);
       if ((l = u('uRef'))) gl.uniform1f(l, Math.min(outW, outH) / 1080);
       if ((l = u('uSeed'))) gl.uniform1f(l, seed);
+      if ((l = u('uMatSize'))) gl.uniform1f(l, msz);
       if (cpx) { if ((l = u('uCell'))) gl.uniform2f(l, cpx[0], cpx[1]); if ((l = u('uGrid'))) gl.uniform2f(l, grid[0], grid[1]); }
       if ((l = u('uAmt'))) gl.uniform1f(l, H.amt === undefined ? 1 : H.amt);
       if (useSurf) {
