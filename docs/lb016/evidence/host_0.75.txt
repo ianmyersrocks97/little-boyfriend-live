@@ -1,0 +1,6 @@
+== host model rate 0.75: master unique source fps=10.666666666666666, filter fps=10.666666666666666,fps=30,setpts=PTS/0.75,fps=30 on first 6 s of 7390.mp4
+r_frame_rate=30/1
+duration=8.133333
+nb_frames=244
+frames 244 monotonic True last pts 8.1
+unique scene images per playback second (pre-encode): {0: 8, 1: 8, 2: 8, 3: 8, 4: 8, 5: 8, 6: 8, 7: 8, 8: 1}
