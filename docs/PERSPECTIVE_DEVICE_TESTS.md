@@ -25,3 +25,18 @@ Everything below is UNVERIFIED until you run it: no phone was available. The swi
 17. **Surface cache.** `Surface cache` ON (with mesh + lift). Sweep the phone gently side to side over a still tabletop for 2 s, then hold low: coverage (`cov`) should be higher than with cache OFF and the lift can go a bit higher. Wave a hand through and pull it away: no ghost hand left behind after ~3 s.
 
 Report: phone model, steps that failed, a screen recording of step 3 (alignment is the key unknown), the Diag line from step 2 and 11.
+
+## LB 0.16.0 Top-down view button (lane C) - ALL BLOCKED until run on the phone
+Pixel with ARCore + depth. Install the 0.16.0 debug APK, grant camera + mic. Gear > Diag > turn `Top-down log` ON first (logcat tag `LBF-TD`, ~2 per second: state, tracking, depth age/timestamp, valid-depth %, reprojection quality, pitch/roll/yaw, speed, wanted/applied degrees, generation).
+T1. **Button is there, default OFF.** Main camera screen, lower-left corner of the picture (mirror of the gear), dim "armed" icon, ring empty, outside the gear panel, not over the rail. TalkBack reads "Top-down view". Diag says `Perspective: off`; the normal camera is running (no ARCore).
+T2. **Tap while off.** Tap it: depth camera starts (same as Diag `Perspective`), toast "hold the phone still". While recording/streaming it must refuse (`Stop recording/stream first`). On a phone without ARCore/depth the button goes dim and a tap says why.
+T3. **1.49 s / 1.5 s.** Hold still on a textured table at 40-60 cm: ring fills over ~1.5 s (+ up to 0.2 s start). Tapping before the ring is full only shows a hint and must not activate. When it completes the button lights and the phone gives one short buzz.
+T4. **No depth, no ready.** Point at a blank white wall / dark room, hold still 5 s: ring stays short of ready (never lights); log `validDepth` low. Move slowly over the scene: it recovers.
+T5. **Active look.** Tap when lit: the view rises toward top-down (max 15 deg added, smoothly, slight crop zoom), box/person tops show more; no holes/tearing/stretched silhouettes; if any appear the lift must shrink or the plain camera show. Log `appliedDeg` <= 15, `out=lift`. Hold the phone already pointing down (>45 deg): applied lift is small/0.
+T6. **Recenter 5 deg.** Active, rotate the phone ~5 deg and hold: ring fills (REACQUIRING, plain camera easing in), after 1.5 s it recenters to the NEW direction ONCE (log `recenters` +1, `anchor` +1) and never swings back. Repeat with 12 deg. Slow 10 deg pan over ~5 s: same, one recenter after you stop.
+T7. **Tremor / moving person.** Active, phone braced still, someone walks through the frame: no recenter (`recenters` unchanged). Hand tremor only: same.
+T8. **Cancel.** Tap off while the ring is refilling (REACQUIRING): view returns to the normal camera at once and does not come back by itself (watch 10 s).
+T9. **Focus.** Depth Focus on: after each recenter `focus x.x m` in Diag changes to the new centre distance; Focus Y / band / blur / grade / look / size values are unchanged.
+T10. **Fallbacks.** Cover the camera, or shake: view drops to the plain camera, button leaves ACTIVE to the ring; nothing black/frozen. Thermal MODERATE: stage drops to plain camera (Q1).
+T11. **Regression.** With the button never touched: Look, record, photo, frames, 8 fps behave as 0.15.0. The `Virtual lift` Diag toggle still works as before (the button then says "Turn off Diag > Virtual lift first").
+Report the `LBF-TD` log of T3-T6 and a screen recording of T5/T6.
