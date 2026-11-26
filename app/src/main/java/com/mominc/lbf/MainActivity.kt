@@ -782,8 +782,7 @@ class MainActivity : Activity(), ConnectChecker {
           panel.addView(btn("Slow now (start a buffered burst)") { filter.slowForce = true })
           panel.addView(label("Slow ${(slowRate * 100).roundToInt()}% = people slowed down, 8 new images per playback second (hold/repeat, no smoothing). " +
             "SAVED VIDEO: recorded at ${"%.1f".format(SlowMotion.recordFps(slowRate))} source images/s, then retimed: a 6 s clip saves as ${"%.0f".format(6 / slowRate)} s, " +
-            "voice stretched without pitch change (voice setting applied once). Photo stays an instant still. Don't change motion while recording.
-" +
+            "voice stretched without pitch change (voice setting applied once). Photo stays an instant still. Don't change motion while recording. " +
             "LIVE PREVIEW / STREAM = BUFFERED EFFECT, not real time: on detected movement (or Slow now) the picture runs up to 2 s behind, then cuts back to now at rest " +
             "(or skips ahead if there is no rest). The microphone stays live, so audio runs ahead of the picture during a burst. Camera, motion sensors and depth keep native speed."))
           if (filter.slowStatus.isNotEmpty()) panel.addView(label(filter.slowStatus))

@@ -57,13 +57,16 @@ class SlowMotionTest {
 
   private fun sim(rate: Double, moveFrom: Double, moveTo: Double, secs: Double): Triple<SlowBurst, Double, Boolean> {
     val b = SlowBurst(rate); var maxLag = 0.0; var ok = true
-    var prevSrc = 0.0; var prevT = 0.0; var t = 0.0
+    var prevSrc = 0.0; var prevT = 0.0; var t = 0.0; var inBurst = false; var bt0 = 0.0; var bs0 = 0.0
     while (t < secs) {
       b.update(t, t in moveFrom..moveTo)
       val src = b.sourceTime(t)
       maxLag = maxOf(maxLag, b.lag(t))
       if (src < prevSrc - 1e-9) ok = false
-      if (b.state == SlowBurst.State.BURST && src - prevSrc > (t - prevT) + 1e-9) ok = false // inside a burst: never faster than real time
+      if (b.state == SlowBurst.State.BURST) {
+        if (!inBurst) { inBurst = true; bt0 = t; bs0 = src }
+        if (src - bs0 > rate * (t - bt0) + 1e-9) ok = false // slower than real time overall (quantized steps), never a catch-up
+      } else inBurst = false
       prevSrc = src; prevT = t; t += 1.0 / 30
     }
     return Triple(b, maxLag, ok)
