@@ -89,10 +89,25 @@ object MaterialAmt {
     "void main(){ vec4 m = texture2D(uMat, vUv); gl_FragColor = vec4(clamp(mix(texture2D(uSrc, vUv).rgb, m.rgb, uAmt), 0.0, 1.0), m.a); }\n"
 }
 
+/** Material Size (LB 0.16.0): one global multiplier 0.25..4.0 (1 = authored look), log slider. Pure so it is unit-tested. */
+object MaterialSize {
+  const val MIN = 0.25f; const val MAX = 4f; const val DEFAULT = 1f
+  const val PREF = "matSize"
+  fun clamp(s: Float) = if (s.isNaN()) DEFAULT else s.coerceIn(MIN, MAX)
+  /** Slider position t in 0..1 -> size = 2^(4t - 2). */
+  fun fromT(t: Float) = clamp(Math.pow(2.0, 4.0 * t.coerceIn(0f, 1f) - 2.0).toFloat())
+  fun toT(size: Float) = ((Math.log(clamp(size).toDouble()) / Math.log(2.0) + 2.0) / 4.0).toFloat().coerceIn(0f, 1f)
+  fun label(size: Float) = "Material Size: ${"%.2f".format(java.util.Locale.US, clamp(size))}x"
+  /** Original is a true bypass: Size is hidden and never applied. */
+  fun applies(materialId: String) = materialId != MaterialRegistry.ORIGINAL
+}
+
 /** Character-cell grid maths for cell materials (Digital Mosaic). Pure so it is unit-tested; MaterialRenderer and the web harness use the same rules. */
 object MaterialGrid {
   /** Cell px in the held pose: the registry's 1080-short-edge cell scaled to this pose, never below 4 px. */
   fun cellPx(cell: Int, shortEdge: Int) = maxOf(4, Math.round(cell * shortEdge / 1080f))
+  /** Same with Material Size: scales both axes (glyph aspect kept), floor 4 px, cap 2/15 of the short edge (96 px at 720). Size 1 == the plain overload. */
+  fun cellPx(cell: Int, shortEdge: Int, size: Float) = if (size == 1f) cellPx(cell, shortEdge) else maxOf(4, minOf(Math.round(cell * shortEdge / 1080f * size), maxOf(4, Math.round(shortEdge * 2 / 15f))))
   /** Cells needed to cover [px] (partial last cell is cropped). */
   fun count(px: Int, cellPx: Int) = (px + cellPx - 1) / cellPx
   // ponytail: name-based flag; atlas_* textures (glyph sheets) must not use mips or REPEAT. A registry field if a second kind of texture needs special loading.

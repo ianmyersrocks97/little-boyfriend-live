@@ -99,14 +99,15 @@ class MaterialRenderer(private val assets: AssetManager) {
   fun contextLost() { mix = null; passes = emptyList(); texIds = IntArray(0); material = null; surfPass = null; lib0 = null }
 
   /** Run the chain on the held pose [src] (w x h); returns the final pass texture (the held material texture). */
-  fun render(src: Int, w: Int, h: Int, seed: Float, amt: Float = MaterialAmt.DEFAULT, surf: SurfaceInput? = null): Int {
+  fun render(src: Int, w: Int, h: Int, seed: Float, amt: Float = MaterialAmt.DEFAULT, surf: SurfaceInput? = null, size: Float = MaterialSize.DEFAULT): Int {
     val m = material ?: throw MaterialException("no material loaded")
     // Surface variant only when the caller has live depth AND this look has one that compiled; otherwise today's shaders, untouched.
     val chain = if (surf != null) surfaceChain() ?: passes else passes
     val useSurf = chain !== passes
     srcW = w; srcH = h
     glDisable(GL_BLEND) // pass outputs are plain RGBA8 (alpha may carry a feature layer): never blend / premultiply
-    val cell = m.cell?.let { MaterialGrid.cellPx(it.first, minOf(w, h)) to MaterialGrid.cellPx(it.second, minOf(w, h)) }
+    val sz = MaterialSize.clamp(size)
+    val cell = m.cell?.let { MaterialGrid.cellPx(it.first, minOf(w, h), sz) to MaterialGrid.cellPx(it.second, minOf(w, h), sz) }
     val gridW = cell?.let { MaterialGrid.count(w, it.first) } ?: 0
     val gridH = cell?.let { MaterialGrid.count(h, it.second) } ?: 0
     for ((i, p) in chain.withIndex()) {
@@ -126,6 +127,7 @@ class MaterialRenderer(private val assets: AssetManager) {
       glUniform2f(p.u("uSize"), p.w.toFloat(), p.h.toFloat())
       glUniform1f(p.u("uRef"), minOf(p.w, p.h) / 1080f)
       glUniform1f(p.u("uSeed"), seed)
+      glUniform1f(p.u("uMatSize"), sz) // uniform only: a slider move never recompiles (loc -1 = unused by this pass)
       if (cell != null) { glUniform2f(p.u("uCell"), cell.first.toFloat(), cell.second.toFloat()); glUniform2f(p.u("uGrid"), gridW.toFloat(), gridH.toFloat()) }
       glUniform1f(p.u("uAmt"), amt) // no-op (loc -1) unless the shader handles strength itself
       if (useSurf && i == chain.size - 1 && surf != null) bindSurface(p, surf)
