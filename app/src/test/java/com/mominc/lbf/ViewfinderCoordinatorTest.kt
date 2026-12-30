@@ -63,6 +63,16 @@ class ViewfinderCoordinatorTest {
     }
   }
 
+  @Test fun changingAWindowDiscardsThePreviousCompositeAndWaitsForCurrentImage() {
+    toFocused()
+    val old = c.sceneRevision
+    c.reset(t)
+    c.onSceneResult(old, true, true, t)
+    assertFalse(c.checks(sig(),t).uploaded)
+    assertFalse(c.checks(sig(),t).composited)
+    assertNotNull(c.photoNotReadyReason())
+  }
+
   @Test fun coldStartStaysScanningUntilSurfaceReady() {
     surface = false; run(5_000); assertEquals(VState.SCANNING, c.state)
     surface = true; step(); assertEquals(VState.SETTLING, c.state)

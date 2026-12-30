@@ -5,6 +5,14 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class FrameMathTest {
+  @Test fun overlayUvUsesTheExactRimOrWallAnchor() {
+    assertEquals(.5f, FrameMath.overlayUv(.5f,.5f,.8f,.5f,1f,0f),.00001f)
+    assertEquals(.5f+(.465f+(.22f-.5f)/1.1f-.5f)*.85f+.032f,
+      FrameMath.overlayUv(.22f,.5f,.85f,.465f,1.1f,.032f),.00001f)
+    assertEquals(0,FrameMath.arDisplayTurn(90))
+    assertEquals(2,FrameMath.arDisplayTurn(270))
+  }
+
   // dollhouse-like layout: neutral view u0..u1 at 1.04 overscan, 9:16 window
   private val u0 = 0.10f; private val u1 = 0.90f
   private val vw = u1 - u0; private val vh = 1f / FrameMath.OVERSCAN

@@ -9,6 +9,19 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class PerspectiveMathTest {
+  @Test fun landmarkAndPrincipalPointAxesAtAllDisplayTurns() {
+    val cx=112f
+    val cy=145f
+    for ((i,axis) in listOf(floatArrayOf(2f,0f,0f,2f),floatArrayOf(0f,2f,-2f,0f),
+      floatArrayOf(-2f,0f,0f,-2f),floatArrayOf(0f,-2f,2f,0f)).withIndex()) {
+      val intrinsics=ArFraming.intrinsicsInOutput(221f,217f,cx,cy,cx+axis[0],cy+axis[1],cx+axis[2],cy+axis[3],1280f)
+      assertEquals(if (i%2==0) 442f else 434f,intrinsics[0],.00001f)
+      assertEquals(if (i%2==0) 434f else 442f,intrinsics[1],.00001f)
+      assertEquals(cx,intrinsics[2],.00001f)
+      assertEquals(1280f-cy,intrinsics[3],.00001f)
+    }
+  }
+
   // ---- DepthCodec
   @Test fun codecRoundTripWithinQuantisation() {
     var z = 0.3f

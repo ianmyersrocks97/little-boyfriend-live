@@ -63,6 +63,72 @@ class MainActivity : Activity() {
   private var session = 0L
   private var arUnavailable = false
   private var front = false
+  private data class CameraChoice(val profile: Int, val front: Boolean, val perspective: Boolean, val lens: String?)
+  private var directLens: String? = null
+  private var lastReady: CameraChoice? = null
+  private var waitingFrames = false
+  private var requestedLens = false
+  private var openDeadline = 0L
+  private var afterFrame = 0L
+  private fun selection() = CameraChoice(profileIdx, front, PerspectiveFlags.enabled, directLens)
+
+  private fun selectCamera(next: CameraChoice) {
+    if (outputActive()) { toast("End recording or streaming before changing the camera"); return }
+    if (waitingFrames) { toast("Wait for the current camera to open"); return }
+    if (next == selection() && !arUnavailable && capture.active) return
+    profileIdx = next.profile
+    front = next.front
+    directLens = next.lens
+    PerspectiveFlags.enabled = next.perspective
+    arUnavailable = false
+    if (capture.active) capture.restart() else refreshSurface(surface.holder)
+  }
+
+  private fun openLens(id: String) {
+    val manager = getSystemService(android.hardware.camera2.CameraManager::class.java)
+    val facing = runCatching {
+      manager.getCameraCharacteristics(id).get(android.hardware.camera2.CameraCharacteristics.LENS_FACING)
+    }.getOrNull() ?: return toast("Lens unavailable")
+    selectCamera(selection().copy(front = facing == android.hardware.camera2.CameraCharacteristics.LENS_FACING_FRONT,
+      perspective = false, lens = id))
+  }
+
+  private fun openingFailed() {
+    waitingFrames = false
+    val fallback = lastReady
+    if (fallback != null && fallback != selection() && foreground && !outputActive()) {
+      toast("Camera unavailable. Returning to the previous source.")
+      selectCamera(fallback)
+    } else {
+      status.text = "Camera unavailable. Return to the app to try again."
+      capture.update(false, false, false)
+    }
+  }
+
+  private fun checkReadiness() {
+    if (!waitingFrames) return
+    val s = stream ?: return
+    val camera = cam
+    val id = directLens
+    val live = s.videoSource.isRunning() && glass.frames > afterFrame
+    if (live && camera != null && id != null && id != camera.getCurrentCameraId()) {
+      if (!requestedLens) {
+        requestedLens = true
+        afterFrame = glass.frames
+        runCatching { camera.openCameraId(id) }.onFailure { openingFailed() }
+        return
+      }
+    } else if (live) {
+      waitingFrames = false
+      lastReady = selection()
+      prefs.edit().putInt("profile",profileIdx).putBoolean("miniaturePerspective",PerspectiveFlags.enabled).apply()
+      if (currentTab == "Camera" && panel.isAttachedToWindow) showTab("Camera")
+      return
+    }
+    // A deadline can reject a failed opening. It never counts as a release.
+    if (SystemClock.elapsedRealtime() > openDeadline) openingFailed()
+  }
+
   private val power by lazy { getSystemService(POWER_SERVICE) as PowerManager }
   private var thermalListener: PowerManager.OnThermalStatusChangedListener? = null
   private val releaseWorker = java.util.concurrent.Executors.newSingleThreadExecutor()
@@ -71,8 +137,10 @@ class MainActivity : Activity() {
   private val statusTick = object : Runnable {
     override fun run() {
       if (!foreground || !capture.active) return
+      val owner = capture.epoch
       tick()
-      main.postDelayed(this, 500)
+      // A failed lens switch can replace the owner while tick() checks readiness.
+      if (capture.accepts(owner)) main.postDelayed(this, 500)
     }
   }
   private val depthTick = object : Runnable {
@@ -91,12 +159,31 @@ class MainActivity : Activity() {
     override fun surfaceCreated(holder: SurfaceHolder) = refreshSurface(holder)
     override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) {
       refreshSurface(holder)
-      if (capture.active && surfaceReady) stream?.getGlInterface()?.setPreviewResolution(width, height)
+      if (capture.active && surfaceReady) {
+        stream?.getGlInterface()?.setPreviewResolution(width, height)
+        basis = basis?.copy(window = frameUi.previewWindow(FrameMapping(profiles[profileIdx].shortSide, profiles[profileIdx].longSide)),
+          displayRotation = surface.display?.rotation)
+      }
     }
     override fun surfaceDestroyed(holder: SurfaceHolder) {
       surfaceReady = false
       synchronizeCapture()
     }
+  }
+
+  private var basis: FrameMapping.Basis? = null
+  private fun collectBasis(epoch: Long, mapping: FrameMapping, matrix: FloatArray) {
+    val lens = cam?.getCurrentCameraId()
+    val sensor = lens?.let { id ->
+      runCatching {
+        getSystemService(android.hardware.camera2.CameraManager::class.java).getCameraCharacteristics(id)
+          .get(android.hardware.camera2.CameraCharacteristics.SENSOR_ORIENTATION)
+      }.getOrNull()
+    }
+    val profile = profiles[profileIdx]
+    basis = FrameMapping.Basis(epoch, if (arOn) "rear AR" else if (front) "front" else "rear",
+      sensor, surface.display?.rotation, profile.longSide, profile.shortSide, FrameMath.PORTRAIT_ENCODER_DEGREES, false, matrix.toList(),
+      frameUi.previewWindow(mapping))
   }
 
   private fun refreshSurface(holder: SurfaceHolder) {
@@ -130,28 +217,39 @@ class MainActivity : Activity() {
       return
     }
     try {
+      waitingFrames = true
+      requestedLens = false
+      afterFrame = 0
+      frost.animate().cancel()
+      frost.alpha = 1f
+      frost.visibility = View.VISIBLE
       if (!setupStream(epoch)) {
-        capture.update(false, false, false)
+        openingFailed()
         return
       }
       vf.start()
       topDown.onFirstReady = { main.post { if (capture.accepts(epoch)) frameUi.topDownBtn.buzz() } }
       attachPreview(checkNotNull(stream))
+      openDeadline = SystemClock.elapsedRealtime() + 5000
       main.post(statusTick)
       main.post(depthTick)
     } catch (_: Exception) {
-      status.text = "Camera unavailable. Return to the app to try again."
-      capture.update(false, false, false)
+      openingFailed()
     }
   }
 
   private fun releaseCamera(done: () -> Unit) {
+    waitingFrames = false
+    basis = null
     main.removeCallbacks(statusTick)
     main.removeCallbacks(depthTick)
     if (voiceTestResult == "Running…") voiceTestResult = ""
     topDown.onFirstReady = null
     topDown.setEngine(false)
     vf.stop()
+    glass.guideFrame = null
+    glass.heldBand = null
+    guides.update(null, null)
     photo?.close()
     photo = null
     val old = stream
@@ -359,6 +457,27 @@ class MainActivity : Activity() {
     s.getGlInterface().forceOrientation(OrientationForced.PORTRAIT)
     stream = s
     if (!prepare()) return false
+    // The camera has already been oriented by RootEncoder. Guides start in
+    // the portrait FBO and use the same non-reflected final transform as photos.
+    val gl = s.getGlInterface()
+    gl.setIsPreviewHorizontalFlip(false)
+    gl.setIsStreamHorizontalFlip(false)
+    gl.setIsPreviewVerticalFlip(false)
+    gl.setIsStreamVerticalFlip(false)
+    var textureBasis: FloatArray? = null
+    glass.heldBand = { filter.displayedBand }
+    glass.guideFrame = { mapping, params ->
+      if (textureBasis == null) textureBasis = runCatching {
+        FloatArray(16).also { gl.getSurfaceTexture().getTransformMatrix(it) }
+      }.getOrNull()
+      val matrix = textureBasis
+      main.post {
+        if (capture.accepts(epoch)) {
+          if (basis == null && matrix != null) collectBasis(epoch, mapping, matrix)
+          guides.update(mapping, params)
+        }
+      }
+    }
     filter.sceneStage = stage                 // ponytail: aperture = full frame (stricter than the container interior); feed GlassFilter's hole box if lift is too shy
     s.getGlInterface().setFilter(filter)      // stage 1: held pose (blur)
     s.getGlInterface().addFilter(glass)       // stage 1.5: scene composition, zoom, curved glass, frosted defocus (output cadence)
@@ -377,20 +496,14 @@ class MainActivity : Activity() {
     val s = stream ?: return false
     val p = profiles[profileIdx]
     val ok = try {
-      s.prepareVideo(p.longSide, p.shortSide, p.bitrate, fps = 30, iFrameInterval = 2, rotation = 90) &&
+      s.prepareVideo(p.longSide, p.shortSide, p.bitrate, fps = 30, iFrameInterval = 2, rotation = FrameMath.PORTRAIT_ENCODER_DEGREES) &&
         s.prepareAudio(48000, false, 128_000)
     } catch (e: IllegalArgumentException) { false }
     if (!ok) toast("Camera/encoder can't do ${p.name} on this phone. Try another profile in Output.")
     return ok
   }
 
-  private fun changeProfile(i: Int) {
-    if (outputActive()) { toast("Stop recording/stream first"); return }
-    if (profileIdx == i) return
-    profileIdx = i
-    prefs.edit().putInt("profile", i).apply()
-    capture.restart()
-  }
+  private fun changeProfile(i: Int) = selectCamera(selection().copy(profile = i))
 
   private val cam get() = stream?.videoSource as? Camera2Source
 
@@ -403,6 +516,7 @@ class MainActivity : Activity() {
   private fun onArFailed(epoch: Long, reason: String) {
     main.post {
       if (!foreground || !capture.accepts(epoch) || !arOn) return@post
+      waitingFrames = false
       arUnavailable = true
       arReason = "ARCore stopped: $reason"
       if (!outputActive()) capture.restart()
@@ -429,21 +543,12 @@ class MainActivity : Activity() {
       val chk = ArCoreGate.check(this, true)
       arReason = if (chk.ok) "" else chk.reason
       if (!chk.ok) { toast(chk.reason); return }
-      PerspectiveFlags.enabled = true
-      front = false
-      arUnavailable = false
-    } else {
-      PerspectiveFlags.enabled = false
-      arUnavailable = false
     }
-    prefs.edit().putBoolean("miniaturePerspective", PerspectiveFlags.enabled).apply()
-    capture.restart()
+    selectCamera(selection().copy(front = if (on) false else front, perspective = on, lens = null))
   }
 
   private fun flipCamera() {
-    if (outputActive()) { toast("Stop recording/stream before changing camera"); return }
-    front = !front
-    capture.restart()
+    selectCamera(selection().copy(front = !front, lens = null))
   }
 
   private var lastTdLog = 0L
@@ -505,7 +610,7 @@ class MainActivity : Activity() {
       if (foreground && !surfaceReady) synchronizeCapture()
       return
     }
-    if (!foreground || !capture.active || !surfaceReady || heat.critical) {
+    if (!foreground || !capture.active || !surfaceReady || waitingFrames || heat.critical) {
       toast("Wait for the camera to be ready and cool before recording")
       return
     }
@@ -519,6 +624,7 @@ class MainActivity : Activity() {
   }
 
   private fun takePhoto() {
+    if (waitingFrames) return toast("Camera still opening")
     val p = photo ?: return toast("Camera not ready")
     val epoch = capture.epoch
     p.capture { r ->
@@ -572,7 +678,7 @@ class MainActivity : Activity() {
         val t = try { StreamTarget.parse(url.text.toString(), key.text.toString()) }
         catch (e: IllegalArgumentException) { toast(e.message ?: "Invalid"); return@setPositiveButton }
         key.text.clear()
-        if (!foreground || !capture.active || stream !== s || !surfaceReady || heat.critical) {
+        if (!foreground || !capture.active || stream !== s || !surfaceReady || waitingFrames || heat.critical) {
           toast("Wait for the camera to be ready and cool before streaming")
           return@setPositiveButton
         }
@@ -1152,7 +1258,7 @@ class MainActivity : Activity() {
         val ids = runCatching { c.camerasAvailable().toList() }.getOrDefault(emptyList())
         if (ids.size > 1) {
           val lr = row()
-          ids.forEach { id -> lr.addView(btn("Lens $id") { c.openCameraId(id) }) }
+          ids.forEach { id -> lr.addView(btn("Lens $id") { openLens(id) }) }
           panel.addView(lr)
         }
         panel.addView(label("Unsupported controls fail quietly; shader Exposure EV in Look always works."))
@@ -1223,6 +1329,7 @@ class MainActivity : Activity() {
       appendLine("Camera ids: ${runCatching { c?.camerasAvailable()?.joinToString() }.getOrNull()}")
       appendLine("Zoom range: ${runCatching { c?.getZoomRange() }.getOrNull()}")
       appendLine("Thermal status: $thermal")
+      basis?.let { appendLine("Camera: ${it.lens}, sensor ${it.sensorOrientation ?: "AR"}°, display ${it.displayRotation}, ${it.bufferWidth}×${it.bufferHeight} → ${it.encoderRotation}°, mirror ${it.mirror}") }
       appendLine(perspectiveLine())
       if (PerspectiveFlags.enabled && PerspectiveFlags.meshOn) appendLine("Mesh: ${stage.status}")
       appendLine("Top-down: ${topDown.debugLine()}")
@@ -1272,8 +1379,10 @@ class MainActivity : Activity() {
   }
 
   private fun tick() {
+    checkReadiness()
+    if (!capture.active) return
     val s = stream
-    if (glass.frames > 0) { if (frost.visibility == View.VISIBLE && frost.alpha == 1f) frost.animate().alpha(0f).setDuration(250).withEndAction { frost.visibility = View.GONE }.start() }
+    if (!waitingFrames && glass.frames > 0) { if (frost.visibility == View.VISIBLE && frost.alpha == 1f) frost.animate().alpha(0f).setDuration(250).withEndAction { frost.visibility = View.GONE }.start() }
     else if (frost.visibility != View.VISIBLE || frost.alpha != 1f) { frost.animate().cancel(); frost.alpha = 1f; frost.visibility = View.VISIBLE }
     frameUi.setPhotoReady(vf.photoNotReadyReason() == null)
     frameUi.setRecording(s?.isRecording == true, ((SystemClock.elapsedRealtime() - recStart) / 1000).toInt())
@@ -1386,38 +1495,72 @@ class MainActivity : Activity() {
     }
   }
 
-  /** Operator-only overlay (never encoded): focus band edges; drag to move the band. */
+  /** Guides are Android overlay paths. No overlay pixels enter a camera or encoder texture. */
   private inner class GuideView(c: Context) : View(c) {
     var show = true
     var hideAll = false
     private val line = Paint().apply { color = 0xCCFFD400.toInt(); strokeWidth = 4f; style = Paint.Style.STROKE; isAntiAlias = true }
     private val soft = Paint(line).apply { color = 0x66FFD400; strokeWidth = 2f }
+    private val path = android.graphics.Path()
+    private val point = FloatArray(2)
+    private var view: FrameMapping? = null
+    private var band: FloatArray? = null
+    private var dragging = false
+
+    fun update(frame: FrameMapping?, params: FloatArray?) {
+      view = frame
+      band = params
+      if (frame == null) dragging = false
+      invalidate()
+    }
 
     override fun onDraw(canvas: Canvas) {
+      val m = view ?: return
+      val p = band ?: return
       if (!show || hideAll || filter.bypass) return
-      val e = Look.effective(values, intensity)
-      val h = height.toFloat(); val w = width.toFloat()
-      val cy = e[Look.idx("focusY")] * h
-      val half = e[Look.idx("focusWidth")] * 0.5f * h
-      val fe = e[Look.idx("feather")] * h
-      val a = Math.toRadians(e[Look.idx("angle")].toDouble())
-      // band normal n = (-sin a, cos a) in height units; lines are perpendicular to it
-      for ((off, paint) in listOf(half to line, -half to line, half + fe to soft, -half - fe to soft)) {
-        val px = w / 2 - sin(a).toFloat() * off; val py = cy + cos(a).toFloat() * off
-        val dx = cos(a).toFloat() * w; val dy = sin(a).toFloat() * w
-        canvas.drawLine(px - dx, py - dy, px + dx, py + dy, paint)
+      val vp = m.window(width,height)
+      val angle = Math.toRadians(p[Look.idx("angle")].toDouble())
+      val ca = cos(angle).toFloat()
+      val sa = sin(angle).toFloat()
+      val cy = p[Look.idx("focusY")]
+      val half = p[Look.idx("focusWidth")] * .5f
+      val feather = p[Look.idx("feather")]
+      for (edge in 0..3) {
+        val off = (if (edge % 2 == 0) 1 else -1) * (half + if (edge >= 2) feather else 0f)
+        path.rewind()
+        var segment = false
+        // Sample in the exact height units used by both Miniature composite shaders.
+        for (i in -128..128) {
+          val along = i / 120f
+          val x = .5f + (ca * along - sa * off) / m.aspect
+          val y = cy + sa * along + ca * off
+          if (!m.toOutput(x,y,point)) { segment = false; continue }
+          val u = vp.left + point[0] * vp.width
+          val v = vp.top + point[1] * vp.height
+          if (segment) path.lineTo(u,v) else path.moveTo(u,v)
+          segment = true
+        }
+        canvas.drawPath(path, if (edge < 2) line else soft)
       }
     }
 
     override fun onTouchEvent(ev: MotionEvent): Boolean {
-      if (hideAll || locked || filter.bypass) return false
-      if (ev.actionMasked == MotionEvent.ACTION_DOWN || ev.actionMasked == MotionEvent.ACTION_MOVE) {
-        val i = Look.idx("focusY")
-        values = values.copyOf().also { it[i] = (ev.y / height).coerceIn(0f, 1f) }
-        pushLook()
-        return true
+      if (ev.actionMasked == MotionEvent.ACTION_CANCEL || ev.actionMasked == MotionEvent.ACTION_UP) {
+        val consumed = dragging
+        dragging = false
+        return consumed
       }
-      return ev.actionMasked == MotionEvent.ACTION_UP
+      if (hideAll || locked || filter.bypass) return false
+      if (ev.actionMasked != MotionEvent.ACTION_DOWN && !dragging) return false
+      if (ev.actionMasked != MotionEvent.ACTION_DOWN && ev.actionMasked != MotionEvent.ACTION_MOVE) return dragging
+      val m = view ?: return false
+      if (!m.window(width,height).toOutput(ev.x,ev.y,point)) return dragging
+      val angle = Math.toRadians((band ?: values)[Look.idx("angle")].toDouble()).toFloat()
+      val y = m.focusAt(point[0],point[1],angle,point) ?: return dragging
+      dragging = true
+      values = values.copyOf().also { it[Look.idx("focusY")] = y }
+      pushLook()
+      return true
     }
   }
 }

@@ -9,6 +9,21 @@ import kotlin.math.tanh
 /** Pure photo-frame math (no GL / Android) so it can be unit tested. See docs/FRAMES_CONTRACT.md. */
 object FrameMath {
   const val OVERSCAN = 1.04f
+  const val PORTRAIT_ENCODER_DEGREES = 90
+
+  /** An encoder selects portrait by rotating the buffer once. A forced display or
+   * letterboxed SurfaceView does not change the camera-buffer basis. */
+  fun arDisplayTurn(encoderDegrees: Int): Int = when (encoderDegrees) {
+    90 -> 0
+    270 -> 2
+    else -> error("Expected a portrait encoder")
+  }
+
+
+  /** The final shader samples the frame and the recessed wall with distinct zooms. */
+  fun overlayUv(o: Float, center: Float, span: Float, anchor: Float, zoom: Float, shift: Float) =
+    uv(anchor + (o - .5f) / zoom, center, span, shift)
+
   /** Phone tilted right (yaw +) reveals more of the frame's RIGHT side: the frame viewport moves right in frame uv. Single knob. */
   const val SIGN_X = 1f
   /** Pitch + = aimed up reveals more of the frame's TOP; frame uv is top-down so that is a negative shift. Single knob. */

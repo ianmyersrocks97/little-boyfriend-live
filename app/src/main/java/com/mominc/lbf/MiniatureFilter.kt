@@ -21,6 +21,10 @@ import kotlin.math.max
 class MiniatureFilter : BaseFilterRender() {
 
   /** Effective (intensity-applied) params in Look.PARAMS order. Swapped atomically from UI. */
+  // Written and sampled on the same GL thread, only when the held output changes.
+  internal var displayedBand: FloatArray? = null
+    private set
+
   @Volatile var params: FloatArray = Look.effective(Look.BUILT_IN[Look.DEFAULT]!!, 1f)
   /** Look A/B: raw image (motion cadence still applies). */
   @Volatile var bypass = false
@@ -256,6 +260,7 @@ class MiniatureFilter : BaseFilterRender() {
     }
 
     val out = getRenderHandler().fboId[0]
+    displayedBand = if (dbg == DebugView.OFF && !bypass && !Look.isBlurNeutral(p)) p else null
     if (dbg != DebugView.OFF) {
       drawDebug(dbg, out, srcTex, depthTex)
     } else if (bypass || Look.isBlurNeutral(p)) {
@@ -573,6 +578,7 @@ class MiniatureFilter : BaseFilterRender() {
   }
 
   override fun release() {
+    displayedBand = null
     freeRing()
     stageInit?.release(); stageInit = null
     if (dGlReady) {

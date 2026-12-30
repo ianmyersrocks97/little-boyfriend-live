@@ -54,7 +54,14 @@ class ArCoreSource(
   @Volatile private var running = false
   @Volatile private var thread: Thread? = null
 
-  override fun create(width: Int, height: Int, fps: Int, rotation: Int) = true
+  @Volatile private var displayTurn = Surface.ROTATION_0
+
+  override fun create(width: Int, height: Int, fps: Int, rotation: Int): Boolean {
+    // GenericStream prepares a fresh owner on a profile change. Physical surface
+    // rotation alone does not rotate a forced-portrait recording.
+    displayTurn = FrameMath.arDisplayTurn(if (rotation == 270) 270 else FrameMath.PORTRAIT_ENCODER_DEGREES)
+    return width > 0 && height > 0
+  }
 
   @Synchronized override fun start(surfaceTexture: SurfaceTexture) {
     this.surfaceTexture = surfaceTexture
@@ -111,7 +118,8 @@ class ArCoreSource(
       val s = Session(context).also { session = it }
       val cfgs = configure(s, max(w, h))
       s.setCameraTextureName(camTex)
-      s.setDisplayGeometry(Surface.ROTATION_0, w, h)
+      var appliedTurn = displayTurn
+      s.setDisplayGeometry(appliedTurn, w, h)
       FrameMetaBox.reset()
       s.resume()
       status = ArStatus("running ${cfgs}", false, false, 0f, 0f, "")
@@ -129,11 +137,27 @@ class ArCoreSource(
       val mtx = FloatArray(16)
 
       while (running) {
+        if (displayTurn != appliedTurn) {
+          appliedTurn = displayTurn
+          s.setDisplayGeometry(appliedTurn, w, h)
+          uvReady = false
+          wroteDepth = false
+          depthTs = 0L
+          depthImgTs = 0L
+          FrameMetaBox.reset()
+        }
         val frame: Frame = s.update() // BLOCKING: paced by the camera
         val ts = frame.timestamp
         val cam = frame.camera
         val tracking = cam.trackingState == TrackingState.TRACKING
-        if (!uvReady || frame.hasDisplayGeometryChanged()) {
+        if (uvReady && frame.hasDisplayGeometryChanged()) {
+          uvReady = false
+          wroteDepth = false
+          depthTs = 0L
+          depthImgTs = 0L
+          FrameMetaBox.reset()
+        }
+        if (!uvReady) {
           frame.transformCoordinates2d(Coordinates2d.OPENGL_NORMALIZED_DEVICE_COORDINATES, ndc, Coordinates2d.TEXTURE_NORMALIZED, uv)
           uvReady = true
         }

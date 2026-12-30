@@ -100,6 +100,50 @@ class GlassFilter : BaseFilterRender() {
   private val refBuf = ByteBuffer.allocateDirect(RW * RH * 4).order(ByteOrder.nativeOrder())
   private val refReq = AtomicReference<((IntArray?, Int, Int) -> Unit)?>(null)
 
+  // A FrameSet is immutable while cached. Read only its transparent aperture
+  // and optional wall distance. Neither the camera nor the rendered image is read back.
+  private data class FrameCoverage(
+    val fs: FrameSet,
+    val rimX: Float, val rimY: Float, val rimZoom: Float,
+    val shiftX: Float, val shiftY: Float,
+    val wallX: Float, val wallY: Float, val wallZoom: Float,
+    val wallShiftX: Float, val wallShiftY: Float, val wallDepth: Float,
+  ) : FrameMapping.Aperture {
+    override fun contains(u: Float, v: Float): Boolean {
+      val l = fs.layout
+      val x = FrameMath.overlayUv(u, (l.u0+l.u1)/2, l.u1-l.u0, rimX, rimZoom, shiftX)
+      val y = FrameMath.overlayUv(v, .5f, 1f/FrameMath.OVERSCAN, rimY, rimZoom, shiftY)
+      if (x !in 0f..1f || y !in 0f..1f || fs.frame.isRecycled) return false
+      val alpha = fs.frame.getPixel((x*(fs.frame.width-1)).toInt(), (y*(fs.frame.height-1)).toInt()) ushr 24
+      if (alpha > 24) return false
+      val sdf = fs.sdf
+      if (sdf != null && wallDepth > 0f) {
+        val wx = FrameMath.overlayUv(u, (l.u0+l.u1)/2, l.u1-l.u0, wallX, wallZoom, wallShiftX)
+        val wy = FrameMath.overlayUv(v, .5f, 1f/FrameMath.OVERSCAN, wallY, wallZoom, wallShiftY)
+        if (wx !in 0f..1f || wy !in 0f..1f || sdf.isRecycled) return false
+        val red = (sdf.getPixel((wx*(sdf.width-1)).toInt(), (wy*(sdf.height-1)).toInt()) ushr 16) and 255
+        val short = minOf(2f*l.rx, 2f*l.ry*l.h/l.w)
+        if ((red/255f-.5f)*2f*DepthMath.SDF_RANGE <= short*wallDepth) return false
+      }
+      return true
+    }
+  }
+
+  private var activeFrame: FrameSet? = null
+  private var currentMapping: FrameMapping? = null
+  private var mappedBand: FloatArray? = null
+  @Volatile internal var guideFrame: ((FrameMapping, FloatArray?) -> Unit)? = null
+  @Volatile internal var heldBand: (() -> FloatArray?)? = null
+  private fun publishMapping(mapping: FrameMapping) {
+    val params = heldBand?.invoke()
+    if (mapping == currentMapping && mappedBand === params) return
+    currentMapping = mapping
+    mappedBand = params
+    guideFrame?.invoke(mapping, params)
+  }
+
+  private var heldCenterY = .5f
+  private var heldZoom = 1f
   private var sceneTex = 0
   // photo frame textures (sharp, blurred, mask) cached by id; a rescan of the same id never touches them
   private val frameTex = IntArray(4)      // sharp, blurred, mask, sdf (0 = none)
@@ -155,7 +199,10 @@ class GlassFilter : BaseFilterRender() {
     val out = getRenderHandler().fboId[0]
     if (bypass) {
       pass(copy, out, width, height) { bindTex(copy, "uTex", 0, previousTexId) }
-      glBindFramebuffer(GL_FRAMEBUFFER, 0); frames++; return
+      glBindFramebuffer(GL_FRAMEBUFFER, 0)
+      publishMapping(FrameMapping(width,height))
+      frames++
+      return
     }
     val co = coordinator
     val snap = co?.snap
@@ -286,6 +333,15 @@ class GlassFilter : BaseFilterRender() {
     }
     glActiveTexture(GL_TEXTURE0)
 
+    if (guideFrame != null) {
+      val opening = if (frameMode) activeFrame?.let {
+        FrameCoverage(it, zCx,zCy,zM,shiftX,shiftY,wCx,wCy,wZ,wShX,wShY,if (depthMode) dp.wallDepth else 0f)
+      } else null
+      publishMapping(if (frameMode) {
+        FrameMapping(width,height,camCx-camSh[0],heldCenterY-camSh[1],heldZoom,GLASS_K,opening)
+      } else FrameMapping.surround(width,height,heldZoom,heldCenterY,GLASS_K))
+    }
+
     // --- ~8 Hz background sample for stability (GL thread, 24x42 grid)
     val sink = onSample
     if (sink != null && nowNs - lastSampleNs > 125_000_000L) {
@@ -335,6 +391,7 @@ class GlassFilter : BaseFilterRender() {
       if (glGetError() != GL_NO_ERROR) { glDeleteTextures(4, nt, 0); failedRev = a.revision; return false }
       if (frameTex[0] != 0) glDeleteTextures(4, frameTex, 0)
       nt.copyInto(frameTex); frameId = fs.id; frameLayout = fs.layout
+      activeFrame = fs
     }
     if (sceneTex != 0) { glDeleteTextures(1, intArrayOf(sceneTex), 0); sceneTex = 0 }
     sceneIsFrame = true; sceneRev = a.revision; sceneScale = a.finalScale
@@ -383,14 +440,18 @@ class GlassFilter : BaseFilterRender() {
     val zStart = 1f / s
     val k = ((z - 1f) / (zStart - 1f)).coerceIn(0f, 1f)
     val cy = SceneGeometry.centerY(s)
+    val centerY = if (frame) fzy else cy + (0.5f - cy) * k
     val aspect = width.toFloat() / height
+    // A trial composite may precede the real pass. Only the last pass is published.
+    heldCenterY = centerY
+    heldZoom = if (frame) z else z*s
     pass(compose, cf[0], width, height) {
       val p = compose
       bindTex(p, "uLive", 0, previousTexId)
       glUniform1f(p.u("uFrame"), if (frame) 1f else 0f)
       if (hasScene && !frame) bindTex(p, "uScene", 1, sceneTex)
       glUniform2f(p.u("uC"), SceneGeometry.CX, cy)
-      glUniform2f(p.u("uCz"), if (frame) fzx else 0.5f, if (frame) fzy else cy + (0.5f - cy) * k)
+      glUniform2f(p.u("uCz"), if (frame) fzx else 0.5f, centerY)
       glUniform1f(p.u("uS"), s)
       glUniform1f(p.u("uZ"), z)
       glUniform1f(p.u("uAspect"), aspect)
@@ -425,6 +486,9 @@ class GlassFilter : BaseFilterRender() {
   }
 
   override fun release() {
+    activeFrame = null
+    currentMapping = null
+    mappedBand = null
     if (::compose.isInitialized) { for (p in listOf(compose, blur, fin, copy, down)) glDeleteProgram(p.id) }
     for (i in 0 until levels) {
       glDeleteFramebuffers(1, tf[i], 0); glDeleteRenderbuffers(1, tr[i], 0); glDeleteTextures(1, tt[i], 0)

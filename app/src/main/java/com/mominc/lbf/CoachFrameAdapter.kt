@@ -95,6 +95,9 @@ class CoachFrameAdapter(ctx: Context) : FrameLayout(ctx) {
   /** Pause the strip loop (onPause / hidden); resumes with the strip mode. */
   fun setAnimating(on: Boolean) = housing.setAnimating(on)
 
+  /** Surface and operator guides share this same local, already inset rectangle. */
+  internal fun previewWindow(mapping: FrameMapping) = mapping.window(window.width,window.height)
+
   override fun onMeasure(wSpec: Int, hSpec: Int) {
     val w = MeasureSpec.getSize(wSpec); val h = MeasureSpec.getSize(hSpec)
     setMeasuredDimension(w, h)
