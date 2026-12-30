@@ -21,6 +21,21 @@ class TopDownControllerTest {
 
   private fun engine(): TopDownController = TopDownController().apply { setSupport(true); setEngine(true) }
 
+  @Test fun everyCameraRestartRequiresFreshStableReadiness() {
+    val c = engine()
+    val scene = Sim(c)
+    repeat(30) {
+      scene.hold(1600)
+      assertTrue(c.tap())
+      c.setEngine(false)
+      assertFalse(c.requested)
+      assertFalse(c.viewReady)
+      c.setEngine(true)
+      assertFalse(c.tap())
+      assertEquals(TdState.SCANNING, c.state)
+    }
+  }
+
   @Test fun unsupportedAndOff() {
     val c = TopDownController()
     assertEquals(TdState.OFF, c.state)

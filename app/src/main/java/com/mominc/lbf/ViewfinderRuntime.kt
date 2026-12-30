@@ -48,11 +48,18 @@ class ViewfinderRuntime(
     }
   }
 
-  fun start() { if (running) return; running = true; stability.start(); pose.start(); main.post(loop) }
+  fun start() {
+    if (running) return
+    running = true
+    stability.start()
+    pose.start()
+    if (pendingCfg != null) applyCfg.run()
+    main.post(loop)
+  }
 
   /** Pause/background: frost, drop readiness, cancel the scene job. */
   fun stop() {
-    running = false; main.removeCallbacks(loop); stability.stop(); stability.clearReference(); pose.stop()
+    running = false; main.removeCallbacks(applyCfg); main.removeCallbacks(loop); stability.stop(); stability.clearReference(); pose.stop()
     job?.cancel(); job = null
     coord.reset(now())
   }
@@ -61,6 +68,10 @@ class ViewfinderRuntime(
     job?.cancel()
     stability.captureReference()
     job = (if (style.frameId != null) photoSource else source).prepare(SceneRequest(rev, style, coord.cfg.scale), local) { res ->
+      if (!running || rev != coord.sceneRevision) {
+        if (res is SceneResult.Ready) res.asset.release()
+        return@prepare
+      }
       when (res) {
         is SceneResult.Ready -> {
           val ok = res.asset.validate()
@@ -94,7 +105,7 @@ class ViewfinderRuntime(
     pendingCfg = cfg
     main.removeCallbacks(applyCfg)
     if (styleChanged) { applyCfg.force = true; glass.frameWanted = newStyle.frameId }
-    main.postDelayed(applyCfg, if (styleChanged) 0L else 500L)   // a frame switch is a deliberate tap: no debounce
+    if (running) main.postDelayed(applyCfg, if (styleChanged) 0L else 500L)   // a frame switch is a deliberate tap: no debounce
   }
 
   private val applyCfg = object : Runnable {

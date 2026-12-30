@@ -52,13 +52,14 @@ class ArCoreSource(
   @Volatile var status = ArStatus("idle", false, false, 0f, 0f, "")
     private set
   @Volatile private var running = false
-  private var thread: Thread? = null
+  @Volatile private var thread: Thread? = null
 
   override fun create(width: Int, height: Int, fps: Int, rotation: Int) = true
 
-  override fun start(surfaceTexture: SurfaceTexture) {
+  @Synchronized override fun start(surfaceTexture: SurfaceTexture) {
     this.surfaceTexture = surfaceTexture
     if (running) return
+    check(thread?.isAlive != true) { "The previous AR session is still releasing" }
     val w = min(width, height); val h = max(width, height) // portrait picture
     surfaceTexture.setDefaultBufferSize(w, h)
     running = true
@@ -66,11 +67,15 @@ class ArCoreSource(
     thread = Thread({ loop(surfaceTexture, w, h) }, "lbf-arcore").also { it.start() }
   }
 
-  override fun stop() {
-    running = false
-    val t = thread
-    if (t != null && t !== Thread.currentThread()) runCatching { t.join(2500) }
-    thread = null
+  override fun stop() { running = false }
+
+  /** Called on the activity's release worker. A timeout cannot prove camera ownership. */
+  internal fun stopAndAwait() {
+    stop()
+    val old = thread ?: return
+    check(old !== Thread.currentThread())
+    old.join()
+    if (thread === old) thread = null
   }
 
   override fun release() = stop()
@@ -199,7 +204,7 @@ class ArCoreSource(
         status = ArStatus(if (tracking) "tracking" else "searching", tracking, wroteDepth && depthOn, if (ageMs.isNaN()) -1f else ageMs, fps, if (dW > 0) "${dW}x$dH" else "")
       }
     } catch (t: Throwable) {
-      fail = "${t.javaClass.simpleName}${t.message?.let { ": $it" } ?: ""}"
+      if (running) fail = "${t.javaClass.simpleName}${t.message?.let { ": $it" } ?: ""}"
     } finally {
       runCatching { session?.pause() }
       runCatching { session?.close() }
@@ -370,6 +375,7 @@ object ArCoreGate {
   data class Check(val ok: Boolean, val reason: String)
 
   fun create(ctx: Context, onFailed: (String) -> Unit): VideoSource = ArCoreSource(ctx, onFailed)
+  fun stopAndAwait(src: VideoSource) { (src as? ArCoreSource)?.stopAndAwait() }
   fun status(src: VideoSource): ArStatus? = (src as? ArCoreSource)?.status
 
   fun check(activity: Activity, userTap: Boolean): Check {

@@ -53,7 +53,133 @@ import kotlin.math.roundToInt
 import kotlin.math.sin
 import kotlin.random.Random
 
-class MainActivity : Activity(), ConnectChecker {
+class MainActivity : Activity() {
+  private companion object { val owners = CameraOwners() }
+
+  private val permissions = arrayOf(Manifest.permission.CAMERA, Manifest.permission.RECORD_AUDIO)
+  private fun permitted() = permissions.all { checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED }
+  private var foreground = false
+  private var surfaceReady = false
+  private var session = 0L
+  private var arUnavailable = false
+  private var front = false
+  private val power by lazy { getSystemService(POWER_SERVICE) as PowerManager }
+  private var thermalListener: PowerManager.OnThermalStatusChangedListener? = null
+  private val releaseWorker = java.util.concurrent.Executors.newSingleThreadExecutor()
+  private val completion = Handler(Looper.getMainLooper())
+  private val capture = CaptureLifecycle(owners, ::openCamera, ::releaseCamera)
+  private val statusTick = object : Runnable {
+    override fun run() {
+      if (!foreground || !capture.active) return
+      tick()
+      main.postDelayed(this, 500)
+    }
+  }
+  private val depthTick = object : Runnable {
+    override fun run() {
+      if (!foreground || !capture.active) return
+      topDown.setEngine(PerspectiveFlags.enabled && arOn)
+      frameUi.topDownBtn.render(topDown.state, topDown.progress, topDown.reason)
+      if (PerspectiveFlags.debugLog && System.currentTimeMillis() - lastTdLog >= 2000) {
+        lastTdLog = System.currentTimeMillis()
+        android.util.Log.i("LBF-TD", perspectiveLine().replace('\n', ' '))
+      }
+      main.postDelayed(this, 100)
+    }
+  }
+  private val preview = object : SurfaceHolder.Callback {
+    override fun surfaceCreated(holder: SurfaceHolder) = refreshSurface(holder)
+    override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) {
+      refreshSurface(holder)
+      if (capture.active && surfaceReady) stream?.getGlInterface()?.setPreviewResolution(width, height)
+    }
+    override fun surfaceDestroyed(holder: SurfaceHolder) {
+      surfaceReady = false
+      synchronizeCapture()
+    }
+  }
+
+  private fun refreshSurface(holder: SurfaceHolder) {
+    surfaceReady = foreground && holder.surface.isValid && holder.surfaceFrame.width() > 0 && holder.surfaceFrame.height() > 0
+    synchronizeCapture()
+  }
+
+  private fun outputActive() = stream?.let { it.isStreaming || it.isRecording } == true ||
+    net == Net.RECONNECTING || net == Net.CONNECTING
+
+  private fun synchronizeCapture() {
+    val granted = foreground && permitted()
+    capture.update(foreground, granted, surfaceReady, outputActive())
+    if (capture.active) {
+      val s = stream ?: return
+      if (surfaceReady && !s.isOnPreview) attachPreview(s)
+      else if (!surfaceReady && s.isOnPreview) s.stopPreview()
+    }
+  }
+
+  private fun attachPreview(s: GenericStream) {
+    val holder = surface.holder
+    // Use the raw Surface overload. RootEncoder's SurfaceView overload installs a
+    // second, automatic lifecycle callback that can restart preview after pause.
+    s.startPreview(holder.surface, holder.surfaceFrame.width(), holder.surfaceFrame.height())
+  }
+
+  private fun openCamera(epoch: Long) {
+    if (!foreground || !permitted() || !surfaceReady || !surface.holder.surface.isValid) {
+      capture.update(false, false, false)
+      return
+    }
+    try {
+      if (!setupStream(epoch)) {
+        capture.update(false, false, false)
+        return
+      }
+      vf.start()
+      topDown.onFirstReady = { main.post { if (capture.accepts(epoch)) frameUi.topDownBtn.buzz() } }
+      attachPreview(checkNotNull(stream))
+      main.post(statusTick)
+      main.post(depthTick)
+    } catch (_: Exception) {
+      status.text = "Camera unavailable. Return to the app to try again."
+      capture.update(false, false, false)
+    }
+  }
+
+  private fun releaseCamera(done: () -> Unit) {
+    main.removeCallbacks(statusTick)
+    main.removeCallbacks(depthTick)
+    if (voiceTestResult == "Running…") voiceTestResult = ""
+    topDown.onFirstReady = null
+    topDown.setEngine(false)
+    vf.stop()
+    photo?.close()
+    photo = null
+    val old = stream
+    val microphone = voice
+    val depth = arSrc
+    stream = null
+    voice = null
+    arSrc = null
+    arOn = false
+    releaseWorker.execute {
+      try {
+        // Stop and await the session on this worker before RootEncoder releases
+        // its SurfaceTexture. ARCore and EGL cleanup stay on the source thread.
+        if (depth != null) ArCoreGate.stopAndAwait(depth)
+        old?.release()
+        microphone?.release()
+        completion.post { done() }
+      } catch (_: Exception) {
+        // A failed teardown is not a lease handoff. Keep the next source closed.
+        completion.post { if (foreground && !isDestroyed) status.text = "Camera did not close. Restart the app." }
+      }
+    }
+  }
+
+  private fun onModelReady() {
+    if (foreground && capture.active) vf.useSource(sourceFor(sceneModel), vfConfig())
+  }
+
 
   private enum class Net { IDLE, CONNECTING, SENDING, RECONNECTING, ERROR }
   private data class Profile(val name: String, val longSide: Int, val shortSide: Int, val bitrate: Int)
@@ -149,6 +275,7 @@ class MainActivity : Activity(), ConnectChecker {
   private var recFile: File? = null
   private var recStart = 0L
   private var thermal = PowerManager.THERMAL_STATUS_NONE
+  private var heat = CaptureHeat(thermal)
   private var clean = false
   private var backCb: Any? = null
   private var galBack: Any? = null
@@ -177,7 +304,7 @@ class MainActivity : Activity(), ConnectChecker {
     loadTune()
     SceneStyle.values().mapNotNull { it.frameId }.forEach { vf.photoSource.colors[it] = MaterialColor.clamp(it, prefs.getInt(MaterialColor.prefKey(it), 0)) }
     sceneModel = runCatching { SceneModel.valueOf(prefs.getString("sceneModel", null) ?: "") }.getOrDefault(SceneModel.SMALL)
-    if (sceneModel == SceneModel.SMALL && !models.installed(Models.SMALL) && models.unmetered()) models.download(Models.SMALL) { vf.useSource(sourceFor(sceneModel), vfConfig()) }
+    if (sceneModel == SceneModel.SMALL && !models.installed(Models.SMALL) && models.unmetered()) models.download(Models.SMALL) { onModelReady() }
     revealSec = prefs.getFloat("revealSec", 8f); stabSec = prefs.getFloat("stabSec", 2f); sceneScale = prefs.getFloat("sceneScale", 0.60f)
     holdDeg = prefs.getFloat("holdDeg", 15f); depthAmt = prefs.getFloat("depthAmt", 0.6f); glass.depth = depthAmt
     glass.depthOn = prefs.getBoolean("depthLayers", true); glass.dp = DepthParams.loadFrom { k, d -> prefs.getFloat(k, d) }
@@ -199,32 +326,39 @@ class MainActivity : Activity(), ConnectChecker {
     pushLook()
     Thread { runCatching { repo.resumeRename() } }.start()
     export.recover(getExternalFilesDir("rec")!!.apply { mkdirs() })
-    val need = arrayOf(Manifest.permission.CAMERA, Manifest.permission.RECORD_AUDIO)
-    if (need.all { checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED }) setupStream()
-    else requestPermissions(need, 1)
-    (getSystemService(POWER_SERVICE) as PowerManager).addThermalStatusListener(mainExecutor) { onThermal(it) }
-    tick()
+    if (!permitted()) requestPermissions(permissions, 1)
   }
 
   override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
-    if (grantResults.isNotEmpty() && grantResults.all { it == PackageManager.PERMISSION_GRANTED }) setupStream()
-    else status.text = "Camera + microphone permission needed. Grant in Settings › Apps › MOM's: Little Boyfriend LIVE."
+    super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+    if (requestCode != 1 || isDestroyed || isFinishing) return
+    if (!permitted()) status.text = "Camera + microphone permission needed. Grant in Settings › Apps › MOM's: Little Boyfriend LIVE."
+    if (foreground) refreshSurface(surface.holder)
   }
 
   // ------------------------------------------------------------------ stream / camera
 
-  private fun setupStream() {
+  private fun setupStream(epoch: Long): Boolean {
+    val callbacks = networkCallbacks(epoch)
     // Perspective on at start-up: ARCore camera if it checks out (no install prompt here; only the toggle tap may start one).
     var pre: GenericStream? = null
-    if (PerspectiveFlags.enabled) {
+    if (PerspectiveFlags.enabled && !front && !arUnavailable) {
       val chk = ArCoreGate.check(this, false)
-      if (chk.ok) { val src = ArCoreGate.create(this, ::onArFailed); arSrc = src; pre = GenericStream(this, this, src, MicrophoneSource()); arOn = true }
+      if (chk.ok) {
+        val src = ArCoreGate.create(this) { reason -> onArFailed(epoch, reason) }
+        arSrc = src
+        pre = GenericStream(this, callbacks, src, MicrophoneSource())
+        arOn = true
+      }
       else arReason = chk.reason
     }
-    val s = pre ?: GenericStream(this, this)
+    val s = pre ?: GenericStream(this, callbacks, Camera2Source(this).also {
+      // RootEncoder 2.8.1 changes facing without opening a stopped source.
+      if (front) it.switchCamera()
+    }, MicrophoneSource())
     s.getGlInterface().forceOrientation(OrientationForced.PORTRAIT)
     stream = s
-    if (!prepare()) return
+    if (!prepare()) return false
     filter.sceneStage = stage                 // ponytail: aperture = full frame (stricter than the container interior); feed GlassFilter's hole box if lift is too shy
     s.getGlInterface().setFilter(filter)      // stage 1: held pose (blur)
     s.getGlInterface().addFilter(glass)       // stage 1.5: scene composition, zoom, curved glass, frosted defocus (output cadence)
@@ -236,14 +370,7 @@ class MainActivity : Activity(), ConnectChecker {
     voice = chain
     pushVoice()
     s.getStreamClient().setReTries(StreamTarget.BACKOFF_S.size)
-    surface.holder.addCallback(object : SurfaceHolder.Callback {
-      override fun surfaceCreated(holder: SurfaceHolder) { if (!s.isOnPreview) s.startPreview(surface) }
-      override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) {
-        s.getGlInterface().setPreviewResolution(width, height)
-      }
-      override fun surfaceDestroyed(holder: SurfaceHolder) { if (s.isOnPreview) s.stopPreview() }
-    })
-    if (surface.holder.surface.isValid && !s.isOnPreview) s.startPreview(surface)
+    return true
   }
 
   private fun prepare(): Boolean {
@@ -258,12 +385,11 @@ class MainActivity : Activity(), ConnectChecker {
   }
 
   private fun changeProfile(i: Int) {
-    val s = stream ?: return
-    if (s.isStreaming || s.isRecording) { toast("Stop recording/stream first"); return }
-    val was = s.isOnPreview
-    if (was) s.stopPreview()
-    profileIdx = i; prefs.edit().putInt("profile", i).apply()
-    if (prepare() && was) s.startPreview(surface)
+    if (outputActive()) { toast("Stop recording/stream first"); return }
+    if (profileIdx == i) return
+    profileIdx = i
+    prefs.edit().putInt("profile", i).apply()
+    capture.restart()
   }
 
   private val cam get() = stream?.videoSource as? Camera2Source
@@ -274,48 +400,50 @@ class MainActivity : Activity(), ConnectChecker {
   private var arSrc: com.pedro.encoder.input.sources.video.VideoSource? = null
   private var arReason = ""
 
-  private fun onArFailed(reason: String) {
-    runOnUiThread { arReason = "ARCore stopped: $reason"; toCamera2(); toast("Perspective camera stopped, back to normal camera") }
-  }
-
-  private fun toCamera2() {
-    val s = stream ?: return
-    arOn = false; arSrc = null
-    if (s.videoSource is Camera2Source) return
-    runCatching { s.changeVideoSource(Camera2Source(this)) }.onFailure { toast("Camera switch failed: ${it.message}") }
-  }
-
-  private fun toArCore() {
-    val s = stream ?: return
-    val src = ArCoreGate.create(this, ::onArFailed)
-    arSrc = src; arOn = true
-    runCatching { s.changeVideoSource(src) }.onFailure { arOn = false; arSrc = null; arReason = "camera switch failed: ${it.message}"; toast(arReason) }
+  private fun onArFailed(epoch: Long, reason: String) {
+    main.post {
+      if (!foreground || !capture.accepts(epoch) || !arOn) return@post
+      arUnavailable = true
+      arReason = "ARCore stopped: $reason"
+      if (!outputActive()) capture.restart()
+      else {
+        // The AR worker has already released its camera. Keep the encoder and
+        // microphone on the same session for an unexpected source failure.
+        val s = stream ?: return@post
+        val replacement = Camera2Source(this)
+        runCatching {
+          s.changeVideoSource(replacement)
+          if (!replacement.isRunning()) replacement.start(s.getGlInterface().getSurfaceTexture())
+          arOn = false
+          arSrc = null
+        }.onFailure { toast("Camera unavailable. End output before retrying."); return@post }
+      }
+      toast("Perspective camera stopped, back to normal camera")
+    }
   }
 
   /** Toggle tap (Diag tab). Refuses while recording/streaming, like the gallery. */
   private fun setPerspective(on: Boolean) {
-    val s = stream ?: return
-    if (s.isRecording || s.isStreaming) { toast("Stop recording/stream first"); return }
+    if (outputActive()) { toast("Stop recording/stream first"); return }
     if (on) {
       val chk = ArCoreGate.check(this, true)
       arReason = if (chk.ok) "" else chk.reason
       if (!chk.ok) { toast(chk.reason); return }
       PerspectiveFlags.enabled = true
-      toArCore()
+      front = false
+      arUnavailable = false
     } else {
       PerspectiveFlags.enabled = false
-      toCamera2()
+      arUnavailable = false
     }
     prefs.edit().putBoolean("miniaturePerspective", PerspectiveFlags.enabled).apply()
+    capture.restart()
   }
 
-  /** Front camera is Camera2-only: leave ARCore, then flip once the Camera2 source is running. */
   private fun flipCamera() {
-    if (arOn) { toCamera2(); flipWhenReady(12) } else cam?.switchCamera()
-  }
-  private fun flipWhenReady(tries: Int) {
-    val c = cam
-    if (c != null && c.isRunning()) c.switchCamera() else if (tries > 0) main.postDelayed({ flipWhenReady(tries - 1) }, 250)
+    if (outputActive()) { toast("Stop recording/stream before changing camera"); return }
+    front = !front
+    capture.restart()
   }
 
   private var lastTdLog = 0L
@@ -365,13 +493,20 @@ class MainActivity : Activity(), ConnectChecker {
       filter.recording = false
       val speed = SlowMotion.exportSpeed(recSlow, values[Look.idx("speed")])
       recFile?.let { f ->
+        val stamp = session
         export.enqueue(f, speed, profiles[profileIdx].bitrate) { r ->
+          if (!foreground || stamp != session) return@enqueue
           toast(r.message)
           if (::gallery.isInitialized && gallery.isOpen) gallery.reload()
         }
         if (speed != 1f) toast("Saving ${SpeedMap.label(speed)} version…")
       }
       recFile = null
+      if (foreground && !surfaceReady) synchronizeCapture()
+      return
+    }
+    if (!foreground || !capture.active || !surfaceReady || heat.critical) {
+      toast("Wait for the camera to be ready and cool before recording")
       return
     }
     val dir = getExternalFilesDir("rec")!!.apply { mkdirs() }
@@ -385,7 +520,13 @@ class MainActivity : Activity(), ConnectChecker {
 
   private fun takePhoto() {
     val p = photo ?: return toast("Camera not ready")
-    p.capture { r -> toast(r.message); if (r.ok && gallery.isOpen) gallery.reload() }
+    val epoch = capture.epoch
+    p.capture { r ->
+      if (foreground && capture.accepts(epoch)) {
+        toast(r.message)
+        if (r.ok && gallery.isOpen) gallery.reload()
+      }
+    }
   }
 
   private fun openGallery() {
@@ -431,6 +572,11 @@ class MainActivity : Activity(), ConnectChecker {
         val t = try { StreamTarget.parse(url.text.toString(), key.text.toString()) }
         catch (e: IllegalArgumentException) { toast(e.message ?: "Invalid"); return@setPositiveButton }
         key.text.clear()
+        if (!foreground || !capture.active || stream !== s || !surfaceReady || heat.critical) {
+          toast("Wait for the camera to be ready and cool before streaming")
+          return@setPositiveButton
+        }
+        networkEpoch++
         target = t; userStopped = false; attempt = 0
         setNet(Net.CONNECTING, t.redacted)
         s.startStream(t.full)
@@ -438,10 +584,12 @@ class MainActivity : Activity(), ConnectChecker {
   }
 
   private fun stopLive(why: String) {
+    networkEpoch++
     userStopped = true
     stream?.let { if (it.isStreaming) it.stopStream() }
     target = null
     setNet(Net.IDLE, why)
+    if (foreground && !surfaceReady) synchronizeCapture()
   }
 
   private fun setNet(n: Net, detail: String = "") {
@@ -449,24 +597,33 @@ class MainActivity : Activity(), ConnectChecker {
     liveBtn.text = if (n == Net.IDLE || n == Net.ERROR) "◉ LIVE" else "■ END"
   }
 
-  override fun onConnectionStarted(url: String) {}
-  override fun onConnectionSuccess() = main.post { attempt = 0; setNet(Net.SENDING, target?.redacted ?: "") }.let { }
-  override fun onConnectionFailed(reason: String) = main.post {
-    val s = stream ?: return@post
-    val delay = StreamTarget.backoffMs(attempt, Random.nextDouble())
-    if (!userStopped && delay != null && s.getStreamClient().reTry(delay, reason, null)) {
-      attempt++
-      setNet(Net.RECONNECTING, "try $attempt/${StreamTarget.BACKOFF_S.size} in ${delay / 1000}s")
-    } else {
-      if (s.isStreaming) s.stopStream()
-      userStopped = true; target = null
-      setNet(Net.ERROR, "Failed: ${redact(reason)} — tap LIVE to retry")
+  @Volatile private var networkEpoch = 0L
+
+  private fun networkCallbacks(owner: Long) = object : ConnectChecker {
+    private fun reply(action: () -> Unit) {
+      val stamp = networkEpoch
+      main.post {
+        if (foreground && capture.accepts(owner) && stamp == networkEpoch && !userStopped && target != null) action()
+      }
     }
-  }.let { }
-  override fun onDisconnect() = main.post { if (net == Net.SENDING) setNet(Net.IDLE, "Disconnected") }.let { }
-  override fun onAuthError() = main.post { stopLive("Auth error — check key"); setNet(Net.ERROR, "Auth error") }.let { }
-  override fun onAuthSuccess() {}
-  override fun onNewBitrate(bitrate: Long) { this.bitrate = bitrate }
+    override fun onConnectionStarted(url: String) {}
+    override fun onConnectionSuccess() = reply { attempt = 0; setNet(Net.SENDING, target?.redacted ?: "") }
+    override fun onConnectionFailed(reason: String) = reply {
+      val s = stream ?: return@reply
+      val delay = StreamTarget.backoffMs(attempt, Random.nextDouble())
+      if (delay != null && s.getStreamClient().reTry(delay, reason, null)) {
+        attempt++
+        setNet(Net.RECONNECTING, "try $attempt/${StreamTarget.BACKOFF_S.size} in ${delay / 1000}s")
+      } else {
+        stopLive("Stopped")
+        setNet(Net.ERROR, "Failed: ${redact(reason)} — tap LIVE to retry")
+      }
+    }
+    override fun onDisconnect() = reply { if (net == Net.SENDING) setNet(Net.IDLE, "Disconnected") }
+    override fun onAuthError() = reply { stopLive("Auth error — check key"); setNet(Net.ERROR, "Auth error") }
+    override fun onAuthSuccess() {}
+    override fun onNewBitrate(bitrate: Long) = reply { this@MainActivity.bitrate = bitrate }
+  }
 
   /** Errors may echo the URL; strip anything after the host. */
   private fun redact(s: String) = s.replace(Regex("rtmps?://\\S+"), "rtmp…")
@@ -566,17 +723,7 @@ class MainActivity : Activity(), ConnectChecker {
     frameUi.galleryBtn.setOnClickListener { openGallery() }
     frameUi.gearBtn.setOnClickListener { setSheet(sheet.visibility != View.VISIBLE) }
     // ---- Top-down view button (LB 0.16.0, plan 5.3). Camera default stays ARCore OFF: while the depth engine is off the button is "armed" and a tap turns it on.
-    topDown.onFirstReady = { main.post { frameUi.topDownBtn.buzz() } }
     frameUi.topDownBtn.setOnClickListener { onTopDownTap() }
-    frameUi.topDownBtn.post(object : Runnable {
-      override fun run() {
-        topDown.setEngine(PerspectiveFlags.enabled && arOn)
-        // recording/streaming never starts or leaves the depth camera, but an already running corrected view keeps working
-        frameUi.topDownBtn.render(topDown.state, topDown.progress, topDown.reason)
-        if (PerspectiveFlags.debugLog && System.currentTimeMillis() - lastTdLog >= 2000) { lastTdLog = System.currentTimeMillis(); android.util.Log.i("LBF-TD", "source=${if (arOn) "arcore" else "camera2"} " + perspectiveLine().replace('\n', ' ')) }
-        frameUi.topDownBtn.postDelayed(this, 100)
-      }
-    })
 
     // ---- secondary panel: Look, Motion, Voice, Scene, saved speed, stream ... (hidden until the gear is tapped)
     val bottom = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(0xF0000000.toInt()); visibility = View.GONE }
@@ -899,11 +1046,17 @@ class MainActivity : Activity(), ConnectChecker {
           else -> "DSP latency ${"%.0f".format(v.latencyMs)} ms (always applied, so bypass never jumps) · load ${"%.0f".format(v.load * 100)}% of real time"
         }))
         panel.addView(btn("Run tone self-test (~10 s)") {
+          val epoch = capture.epoch
           voiceTestResult = "Running…"; showTab("Voice")
           Thread {
             val r = runCatching { VoiceSelfTest.run() }.getOrElse { "FAIL: ${it.message}" }
             android.util.Log.i("LBFVoiceTest", r)
-            main.post { voiceTestResult = r; if (currentTab == "Voice") showTab("Voice") }
+            main.post {
+              if (capture.accepts(epoch)) {
+                voiceTestResult = r
+                if (currentTab == "Voice") showTab("Voice")
+              }
+            }
           }.start()
         })
         if (voiceTestResult.isNotEmpty()) panel.addView(label(voiceTestResult))
@@ -923,12 +1076,13 @@ class MainActivity : Activity(), ConnectChecker {
         if (spec != null) {
           val st = label("${spec.label}: ${models.status(spec)}")
           panel.addView(st)
-          fun tick() { if (models.downloading) main.postDelayed({ if (st.isAttachedToWindow) { st.text = "${spec.label}: ${models.status(spec)}"; tick() } }, 1000) }
+          val stamp = session
+          fun tick() { if (foreground && stamp == session && models.downloading) main.postDelayed({ if (foreground && stamp == session && st.isAttachedToWindow) { st.text = "${spec.label}: ${models.status(spec)}"; tick() } }, 1000) }
           tick()
           if (!models.installed(spec)) {
             panel.addView(btn(if (models.downloading) "Cancel download" else "Download / resume" + if (spec.wifiOnly) " (Wi-Fi only)" else "") {
               if (models.downloading) models.cancel()
-              else models.download(spec) { if (currentTab == "Scene") showTab("Scene"); vf.useSource(sourceFor(sceneModel), vfConfig()) }
+              else models.download(spec) { if (foreground && stamp == session && currentTab == "Scene") showTab("Scene"); onModelReady() }
               showTab("Scene")
             })
           }
@@ -1109,10 +1263,11 @@ class MainActivity : Activity(), ConnectChecker {
   private fun onThermal(s: Int) {
     thermal = s
     filter.thermalStatus = s
-    stage.thermal = s >= PowerManager.THERMAL_STATUS_MODERATE
-    if (s >= PowerManager.THERMAL_STATUS_CRITICAL) {
+    heat = CaptureHeat(s)
+    stage.thermal = heat.warm
+    if (heat.critical) {
       stream?.let { if (it.isRecording) toggleRecord() }
-      if (stream?.isStreaming == true) stopLive("Stopped: phone too hot")
+      if (!userStopped || outputActive()) stopLive("Stopped: phone too hot")
     }
   }
 
@@ -1128,41 +1283,57 @@ class MainActivity : Activity(), ConnectChecker {
       else -> " · ${net.name} ${if (net == Net.SENDING) "${bitrate / 1000} kbps " else ""}$netDetail"
     }
     val hot = when {
-      thermal >= PowerManager.THERMAL_STATUS_SEVERE -> " · 🔥 HOT — lower profile"
-      thermal >= PowerManager.THERMAL_STATUS_MODERATE -> " · warm"
+      heat.severe -> " · 🔥 HOT — lower profile"
+      heat.warm -> " · warm"
       else -> ""
     }
     val st = filter.stats
     val vfail = if (voiceOn && voice?.failed == true) " · ⛔ VOICE DSP FAILED — MUTED" else ""
     val vs = vf.statusText().let { if (it.isEmpty()) "" else "$it · " }
     status.text = "$vs${profiles[profileIdx].name}$vfail · out ${"%.0f".format(st.ticksPerSec)} · unique ${"%.0f".format(st.uniquePerSec)} fps${if (filter.tempoStatus.isNotEmpty()) " · ${filter.tempoStatus} · picture delayed — audio live" else ""}${if (filter.slowStatus.isNotEmpty()) " · ${filter.slowStatus} · buffered effect, not real time" else ""}${if (filter.bypass) " · RAW" else ""}${if (filter.materialStatus.isNotEmpty()) " · ${filter.materialStatus}" else ""}$rec$live$hot"
-    main.postDelayed(::tick, 500)
   }
 
   override fun onPause() {
-    super.onPause()
+    foreground = false
+    session++
+    surface.holder.removeCallback(preview)
+    surfaceReady = false
+    thermalListener?.let { power.removeThermalStatusListener(it) }
+    thermalListener = null
     frameUi.setAnimating(false)
     if (::universe.isInitialized) universe.pauseWeb()
     if (::updater.isInitialized) updater.onPause()
-    vf.stop()
-    // MVP: visible-activity only. Never keep capturing in the background.
+    // Preserve completed exports. Never auto-resume an output or a reconnect.
     stream?.let { if (it.isRecording) toggleRecord() }
-    if (stream?.isStreaming == true || net == Net.RECONNECTING) stopLive("Stopped: app left foreground")
+    if (!userStopped || outputActive()) stopLive("Stopped: app left foreground")
+    synchronizeCapture()
+    main.removeCallbacksAndMessages(null)
+    super.onPause()
   }
 
   override fun onResume() {
     super.onResume()
-    vf.start()
+    if (foreground) return
+    foreground = true
+    val stamp = ++session
+    thermalListener = PowerManager.OnThermalStatusChangedListener {
+      if (foreground && stamp == session) onThermal(it)
+    }.also { power.addThermalStatusListener(mainExecutor, it) }
+    if (Build.VERSION.SDK_INT >= 30) onThermal(power.currentThermalStatus)
+    surface.holder.addCallback(preview)
+    refreshSurface(surface.holder)
     if (::updater.isInitialized) updater.onResume()
     if (::universe.isInitialized && !gallery.isOpen) universe.resumeWeb(false)
-    if (::frameUi.isInitialized) frameUi.setAnimating(true)
+    frameUi.setAnimating(true)
   }
 
   override fun onDestroy() {
-    super.onDestroy()
+    foreground = false
+    capture.update(false, false, false)
     main.removeCallbacksAndMessages(null)
-    stream?.release()
-    voice?.release()
+    // The dedicated completion handler remains alive through configuration changes.
+    releaseWorker.shutdown()
+    super.onDestroy()
   }
 
   // ------------------------------------------------------------------ small view helpers

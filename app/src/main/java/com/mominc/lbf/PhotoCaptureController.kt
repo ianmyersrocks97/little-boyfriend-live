@@ -35,13 +35,29 @@ class PhotoCaptureController(
   private var seq = 0
   @Volatile private var inFlight = 0 // seq of the live request, 0 = none
 
-  /** Always answers exactly once on the main thread. */
+  @Volatile private var closed = false
+
+  /** Drop callbacks for retired GL owners. Work already being written can finish safely. */
+  @Synchronized fun close() {
+    closed = true
+    inFlight = 0
+    main.removeCallbacksAndMessages(null)
+    io.shutdown()
+  }
+
+  /** Always answers on the main thread unless the camera owner was retired. */
   fun capture(done: (Result) -> Unit) {
+    if (closed) return
     readiness()?.let { return done(Result(false, it)) }
     if (inFlight != 0) return done(Result(false, "Photo already in progress"))
     val id = ++seq; inFlight = id
     // If the GL loop isn't producing frames (preview stopped), the grab never fires: don't hang the button.
-    main.postDelayed({ if (inFlight == id) { inFlight = 0; done(Result(false, "No frame available (camera not running)")) } }, 3000)
+    main.postDelayed({
+      val timedOut = synchronized(this) {
+        if (!closed && inFlight == id) { inFlight = 0; true } else false
+      }
+      if (timedOut) done(Result(false, "No frame available (camera not running)"))
+    }, 3000)
     try {
       grab(TakePhotoCallback { bmp -> onGrab(id, bmp, done) })
     } catch (e: Exception) {
@@ -50,11 +66,16 @@ class PhotoCaptureController(
   }
 
   /** GL thread. */
-  private fun onGrab(id: Int, bmp: Bitmap?, done: (Result) -> Unit) {
-    if (inFlight != id) { bmp?.recycle(); return } // timed out already
+  @Synchronized private fun onGrab(id: Int, bmp: Bitmap?, done: (Result) -> Unit) {
+    if (closed || inFlight != id) { bmp?.recycle(); return } // timed out already
     val frame = stage1.frameId; val seed = finish.seed
     val recipe = finish.params
-    if (bmp == null) { inFlight = 0; main.post { done(Result(false, "Photo failed: empty frame")) }; return }
+    // A captured frame is now owned by IO. Do not time out and answer twice.
+    inFlight = -id
+    if (bmp == null) {
+      main.post { if (!closed && inFlight == -id) { inFlight = 0; done(Result(false, "Photo failed: empty frame")) } }
+      return
+    }
     io.execute {
       val r = try {
         val bos = ByteArrayOutputStream(512 * 1024)
@@ -65,8 +86,7 @@ class PhotoCaptureController(
       } catch (e: Exception) {
         Result(false, "Photo not saved (${e.javaClass.simpleName}: ${e.message})")
       } finally { bmp.recycle() }
-      inFlight = 0
-      main.post { done(r) }
+      main.post { if (!closed && inFlight == -id) { inFlight = 0; done(r) } }
     }
   }
 }

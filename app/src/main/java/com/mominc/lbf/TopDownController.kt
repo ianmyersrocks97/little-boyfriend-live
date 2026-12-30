@@ -83,7 +83,7 @@ class TopDownController(
   private val enterReproj: Float = 0.60f, private val stayReproj: Float = 0.50f,
   private val ineligibleGraceMs: Long = 250L,
 ) {
-  var onFirstReady: (() -> Unit)? = null
+  @Volatile var onFirstReady: (() -> Unit)? = null
 
   // ---- public state (read from any thread)
   @get:Synchronized var state = TdState.OFF; private set
@@ -134,6 +134,7 @@ class TopDownController(
   @Synchronized fun setEngine(on: Boolean) {
     if (on == engineOn) return
     engineOn = on
+    viewReady = false  // a cold source cannot inherit a previous pose's readiness
     resetWindow(); eligible = false; ineligibleSince = -1L; lastT = -1L; srT = -1L; firstReadyFired = false
     clearIntent()
     if (supported) state = if (on) TdState.SCANNING else TdState.OFF

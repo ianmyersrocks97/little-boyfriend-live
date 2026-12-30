@@ -47,6 +47,22 @@ class ViewfinderCoordinatorTest {
 
   @Test fun realShakeBreaksHeldScene() { toFocused(); motion = 5f; step(); assertEquals(VState.REACQUIRING, c.state) }
 
+  @Test fun thirtyLateSceneRevisionsAfterPauseCannotUnfrost() {
+    repeat(30) {
+      surface = true
+      toPreparing()
+      val stale = c.sceneRevision
+      c.reset(t)
+      c.onSceneResult(stale, true, true, t)
+      uploaded = stale
+      composite = stale
+      surface = false
+      step(c.cfg.cooldownMs)
+      assertEquals(VState.SCANNING, c.state)
+      assertNotNull(c.photoNotReadyReason())
+    }
+  }
+
   @Test fun coldStartStaysScanningUntilSurfaceReady() {
     surface = false; run(5_000); assertEquals(VState.SCANNING, c.state)
     surface = true; step(); assertEquals(VState.SETTLING, c.state)
