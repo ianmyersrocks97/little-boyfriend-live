@@ -10,7 +10,7 @@ import java.nio.ByteOrder
 /**
  * Runs one material's pass chain (docs/MATERIALS_CONTRACT.md). GL-THREAD ONLY (all calls come from MiniatureFilter.draw / init / release).
  * Shaders compile once per material; per-pass FBOs are allocated on first use / size change, never per frame.
- * Any compile / link / FBO failure throws [MaterialException]; the caller disables the material and falls back to Original.
+ * Any compile / link / FBO failure throws [MaterialException]; a pending renderer can be discarded without touching the current one.
  */
 class MaterialRenderer(private val assets: AssetManager) {
   class MaterialException(msg: String) : Exception(msg)
@@ -20,14 +20,18 @@ class MaterialRenderer(private val assets: AssetManager) {
     const val DEPTH_UNIT = 9
     /** Dual / surface shaders need units 0..[DEPTH_UNIT]; GLES2 only guarantees 8, every phone GPU reports 16. Fewer = surface mapping off, legacy runs. */
     const val SURFACE_UNITS = DEPTH_UNIT + 1
+    fun supportsSurface(units: Int) = units >= SURFACE_UNITS
     /** Every texture unit a material may bind, for the uniqueness assert. */
     fun unitsUsed(passes: Int, textures: Int): List<Int> =
       listOf(0) + (0 until minOf(passes - 1, 4)).map { PASS_UNIT0 + it } + (0 until minOf(textures, 4)).map { TEX_UNIT0 + it }
   }
 
   private class Pass(val prog: Int, val scale: Float, val grid: Boolean = false) {
-    val loc = HashMap<String, Int>()
-    fun u(n: String) = loc.getOrPut(n) { glGetUniformLocation(prog, n) }
+    val position = glGetAttribLocation(prog, "aPos")
+    private val loc = listOf("uSrc","uMat","uPass0","uPass1","uPass2","uPass3","uTex0","uTex1","uTex2","uTex3",
+      "uTexel","uSize","uRef","uSeed","uMatSize","uCell","uGrid","uAmt","uDepth","uK","uDepthSize","uUp","uZf")
+      .associateWith { glGetUniformLocation(prog,it) }
+    fun u(n: String) = loc.getValue(n)
     var fbo = 0; var tex = 0; var w = 0; var h = 0
   }
 
@@ -35,8 +39,8 @@ class MaterialRenderer(private val assets: AssetManager) {
   private var passes: List<Pass> = emptyList()
   private var mix: Pass? = null // built-in strength pass for materials whose last shader has no uAmt
   private var texIds = IntArray(0)
-  private var dir0 = ""; private var highp0 = true
-  private var common0 = ""; private var lib0: String? = null; private var main0 = ""
+  private var surfaceText: String? = null
+  private var surfacePasses: List<Pass>? = null
   private var surfPass: Pass? = null // surface variant of the last pass, compiled lazily on first live-depth frame
   private var surfFailed = false
   private var surfUnitsOk = false
@@ -45,58 +49,82 @@ class MaterialRenderer(private val assets: AssetManager) {
 
   val activeId get() = material?.id ?: MaterialRegistry.ORIGINAL
 
-  /** Compile everything for [m]; throws on any failure and leaves the renderer on Original. */
-  fun load(m: Material, dir: String) {
-    unload()
+  /** Build an unshared candidate. Commit only after its first successful draw. */
+  internal fun load(files: MaterialFiles) {
+    check(material == null && passes.isEmpty()) { "Use a fresh candidate" }
+    val m = files.material
     try {
-      val r = IntArray(2); val pr = IntArray(1)
-      glGetShaderPrecisionFormat(GL_FRAGMENT_SHADER, GL_HIGH_FLOAT, r, 0, pr, 0)
-      val highp = r[0] != 0 || r[1] != 0
-      val common = runCatching { text("$dir/common.glsl") }.getOrDefault("")
-      dir0 = dir; highp0 = highp; common0 = common; lib0 = null; surfFailed = false
-      val un = IntArray(1); glGetIntegerv(GL_MAX_TEXTURE_IMAGE_UNITS, un, 0); surfUnitsOk = un[0] >= SURFACE_UNITS
-      val ps = ArrayList<Pass>()
-      for (p in m.passes) {
-        val src = text("$dir/${p.frag}")
-        val fs = if (p.surf) MaterialShaderSource.surfaceFragment(common, surfLib(), src, surfMain(), false, highp) else MaterialShaderSource.fragment(common, src, highp)
-        ps.add(Pass(program(fs, p.frag), p.scale, p.grid))
+      val range = IntArray(2); val precision = IntArray(1)
+      glGetShaderPrecisionFormat(GL_FRAGMENT_SHADER, GL_HIGH_FLOAT, range, 0, precision, 0)
+      val highp = range[0] != 0 || range[1] != 0
+      val units = IntArray(1)
+      glGetIntegerv(GL_MAX_TEXTURE_IMAGE_UNITS, units, 0)
+      surfUnitsOk = supportsSurface(units[0])
+      surfaceText = files.surface?.get(highp)
+      surfFailed = m.surface != null && surfaceText == null
+      val linked = ArrayList<Pass>(m.passes.size)
+      passes = linked  // every linked program is owned, even if the next one fails
+      for ((i,p) in m.passes.withIndex()) {
+        linked.add(link(files.fragments[i][highp], p.frag, p.scale, p.grid))
       }
-      passes = ps
-      mix = Pass(program(MaterialShaderSource.fragment("", MaterialAmt.MIX_FRAG, highp), "mix"), ps.last().scale)
-      texIds = IntArray(m.textures.size) { texture("$dir/${m.textures[it]}") }
+      mix = link(files.mix[highp], "mix", linked.last().scale, false)
+      texIds = IntArray(m.textures.size)
+      for (i in texIds.indices) texIds[i] = texture("${m.dir}/${m.textures[i]}")
       material = m
-    } catch (e: Exception) { unload(); throw if (e is MaterialException) e else MaterialException("${m.id}: ${e.message}") }
+    } catch (e: Exception) {
+      unload()
+      throw if (e is MaterialException) e else MaterialException("${m.id}: ${e.message}")
+    }
   }
 
-  private fun surfLib() = lib0 ?: text("$dir0/surface.glsl").also { lib0 = it; main0 = text("$dir0/surface_main.glsl") }
-  private fun surfMain() = main0
+  private fun link(fragment: String, name: String, scale: Float, grid: Boolean): Pass {
+    val id = program(fragment,name)
+    try {
+      val pass = Pass(id,scale,grid)
+      if (pass.position < 0) throw MaterialException("missing position in $name")
+      return pass
+    } catch (e: Exception) {
+      glDeleteProgram(id)
+      throw e
+    }
+  }
 
-  /** True when [m] has a surface variant that compiled (or can still be tried). Never throws: a failed surface compile keeps the look on its legacy shader. */
   fun surfaceAvailable() = material?.surface != null && surfUnitsOk && !surfFailed
+  fun surfaceLimitation() = when {
+    material?.surface == null -> "Screen detail only"
+    !surfUnitsOk -> "Screen detail · too few texture units"
+    surfFailed -> "Screen detail · surface shader unavailable"
+    else -> ""
+  }
 
   private fun surfaceChain(): List<Pass>? {
-    val m = material ?: return null
-    val f = m.surface ?: return null
-    var sp = surfPass
-    if (sp == null) {
-      try {
-        val src = text("$dir0/$f")
-        sp = Pass(program(MaterialShaderSource.surfaceFragment(common0, surfLib(), src, surfMain(), true, highp0), f), passes.last().scale, passes.last().grid)
-        surfPass = sp
-      } catch (e: Exception) { surfFailed = true; android.util.Log.w("LBF", "surface variant ${m.id} unavailable: ${e.message}"); return null }
-    }
-    return passes.dropLast(1) + sp
+    if (!surfaceAvailable()) return null
+    surfacePasses?.let { return it }
+    val name = material?.surface ?: return null
+    val text = surfaceText ?: return null
+    return try {
+      val sp = link(text,name,passes.last().scale,passes.last().grid)
+      surfPass = sp
+      (passes.dropLast(1) + sp).also { surfacePasses = it }
+    } catch (_: Exception) { surfFailed = true; null }
+  }
+
+  /** Snapshot for the GL lifecycle harness. Names belong only to the current context. */
+  internal fun objectIds(): Triple<List<Int>,List<Int>,List<Int>> {
+    val all = passes + listOfNotNull(mix,surfPass)
+    return Triple(all.map { it.prog },all.map { it.fbo }.filter { it != 0 },
+      (all.map { it.tex } + texIds.toList()).filter { it != 0 })
   }
 
   fun unload() {
     for (p in passes + listOfNotNull(mix, surfPass)) { glDeleteProgram(p.prog); freeTarget(p) }
     mix = null
     if (texIds.isNotEmpty()) glDeleteTextures(texIds.size, texIds, 0)
-    passes = emptyList(); texIds = IntArray(0); material = null; surfPass = null; lib0 = null
+    passes = emptyList(); texIds = IntArray(0); material = null; surfPass = null; surfaceText = null; surfacePasses = null
   }
 
   /** GL context or output size changed: old objects are gone / wrong size; recompile happens via the next [load]. */
-  fun contextLost() { mix = null; passes = emptyList(); texIds = IntArray(0); material = null; surfPass = null; lib0 = null }
+  fun contextLost() { mix = null; passes = emptyList(); texIds = IntArray(0); material = null; surfPass = null; surfaceText = null; surfacePasses = null }
 
   /** Run the chain on the held pose [src] (w x h); returns the final pass texture (the held material texture). */
   fun render(src: Int, w: Int, h: Int, seed: Float, amt: Float = MaterialAmt.DEFAULT, surf: SurfaceInput? = null, size: Float = MaterialSize.DEFAULT): Int {
@@ -116,7 +144,7 @@ class MaterialRenderer(private val assets: AssetManager) {
       glBindFramebuffer(GL_FRAMEBUFFER, p.fbo)
       glViewport(0, 0, p.w, p.h)
       glUseProgram(p.prog)
-      val aPos = glGetAttribLocation(p.prog, "aPos")
+      val aPos = p.position
       glVertexAttribPointer(aPos, 2, GL_FLOAT, false, 0, quad)
       glEnableVertexAttribArray(aPos)
       bind(p, "uSrc", 0, src)
@@ -142,7 +170,7 @@ class MaterialRenderer(private val assets: AssetManager) {
       glBindFramebuffer(GL_FRAMEBUFFER, x.fbo)
       glViewport(0, 0, x.w, x.h)
       glUseProgram(x.prog)
-      val aPos = glGetAttribLocation(x.prog, "aPos")
+      val aPos = x.position
       glVertexAttribPointer(aPos, 2, GL_FLOAT, false, 0, quad)
       glEnableVertexAttribArray(aPos)
       bind(x, "uSrc", 0, src); bind(x, "uMat", 1, last.tex)
@@ -176,20 +204,23 @@ class MaterialRenderer(private val assets: AssetManager) {
     if (p.fbo != 0 && p.w == w && p.h == h) return
     freeTarget(p)
     val t = IntArray(1); glGenTextures(1, t, 0)
+    p.tex = t[0]
     glBindTexture(GL_TEXTURE_2D, t[0])
     glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, null)
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR); glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR)
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE); glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE)
     val f = IntArray(1); glGenFramebuffers(1, f, 0)
+    p.fbo = f[0]
     glBindFramebuffer(GL_FRAMEBUFFER, f[0])
     glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, t[0], 0)
     val st = glCheckFramebufferStatus(GL_FRAMEBUFFER)
-    p.fbo = f[0]; p.tex = t[0]; p.w = w; p.h = h
-    if (st != GL_FRAMEBUFFER_COMPLETE) throw MaterialException("FBO incomplete 0x${Integer.toHexString(st)} at ${w}x$h")
+    p.w = w; p.h = h
+    if (p.fbo == 0 || p.tex == 0 || st != GL_FRAMEBUFFER_COMPLETE) throw MaterialException("FBO incomplete 0x${Integer.toHexString(st)} at ${w}x$h")
   }
 
   private fun freeTarget(p: Pass) {
-    if (p.fbo != 0) { glDeleteFramebuffers(1, intArrayOf(p.fbo), 0); glDeleteTextures(1, intArrayOf(p.tex), 0) }
+    if (p.fbo != 0) glDeleteFramebuffers(1, intArrayOf(p.fbo), 0)
+    if (p.tex != 0) glDeleteTextures(1, intArrayOf(p.tex), 0)
     p.fbo = 0; p.tex = 0; p.w = 0; p.h = 0
   }
 
@@ -211,22 +242,29 @@ class MaterialRenderer(private val assets: AssetManager) {
     return s
   }
 
-  private fun text(path: String) = assets.open(path).use { String(it.readBytes(), Charsets.UTF_8) }
-
   /** POT REPEAT texture (contract); non-POT is rejected because GLES 2.0 cannot REPEAT it. */
   private fun texture(path: String): Int {
     val bmp = assets.open(path).use { BitmapFactory.decodeStream(it) } ?: throw MaterialException("texture $path unreadable")
-    val pot = { v: Int -> v > 0 && (v and (v - 1)) == 0 }
-    if (!pot(bmp.width) || !pot(bmp.height)) { bmp.recycle(); throw MaterialException("texture $path not power-of-two") }
-    val t = IntArray(1); glGenTextures(1, t, 0)
-    glBindTexture(GL_TEXTURE_2D, t[0])
-    GLUtils.texImage2D(GL_TEXTURE_2D, 0, bmp, 0); bmp.recycle()
-    // atlas_* (glyph sheets): no mips (LOD spikes at cell seams draw a grid) and clamped, so a sample never wraps into the opposite glyph
-    val atlas = MaterialGrid.isAtlas(path)
-    if (!atlas) glGenerateMipmap(GL_TEXTURE_2D)
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, if (atlas) GL_LINEAR else GL_LINEAR_MIPMAP_LINEAR); glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR)
-    val wrap = if (atlas) GL_CLAMP_TO_EDGE else GL_REPEAT
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, wrap); glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, wrap)
-    return t[0]
+    val t = IntArray(1)
+    try {
+      val pot = { v: Int -> v > 0 && (v and (v - 1)) == 0 }
+      if (!pot(bmp.width) || !pot(bmp.height)) throw MaterialException("texture $path not power-of-two")
+      glGenTextures(1, t, 0)
+      if (t[0] == 0) throw MaterialException("texture allocation failed")
+      glBindTexture(GL_TEXTURE_2D, t[0])
+      GLUtils.texImage2D(GL_TEXTURE_2D, 0, bmp, 0)
+      val atlas = MaterialGrid.isAtlas(path)
+      if (!atlas) glGenerateMipmap(GL_TEXTURE_2D)
+      glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, if (atlas) GL_LINEAR else GL_LINEAR_MIPMAP_LINEAR)
+      glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR)
+      val wrap = if (atlas) GL_CLAMP_TO_EDGE else GL_REPEAT
+      glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, wrap)
+      glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, wrap)
+      if (glGetError() != GL_NO_ERROR) throw MaterialException("texture upload failed")
+      return t[0]
+    } catch (e: Exception) {
+      if (t[0] != 0) glDeleteTextures(1,t,0)
+      throw e
+    } finally { bmp.recycle() }
   }
 }

@@ -5,6 +5,16 @@ import org.junit.Test
 import java.io.File
 
 class SurfaceMaterialTest {
+  @Test fun lowTextureUnitsAndMissingVariantLeaveScreenShaderIntact() {
+    assertFalse(MaterialRenderer.supportsSurface(8))
+    assertFalse(MaterialRenderer.supportsSurface(9))
+    assertTrue(MaterialRenderer.supportsSurface(10))
+    val m = Material("x","X","ship",listOf(MaterialPass("ok.glsl",1f)),emptyList(),surface="absent.glsl")
+    val files = MaterialFiles.read(m) { if (it.endsWith("absent.glsl")) error("missing") else "void main(){}" }
+    assertNull(files.surface)
+    assertEquals(1,files.fragments.size)
+  }
+
   @Test fun materialSwitchKeepsHeldIntrinsicsAcrossLaterCameraMotion() {
     val refs = PoseMetadata(3)
     refs.store(0,shot(1))

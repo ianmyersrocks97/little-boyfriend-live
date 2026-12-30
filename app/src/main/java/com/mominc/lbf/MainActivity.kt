@@ -616,6 +616,7 @@ class MainActivity : Activity() {
       if (foreground && !surfaceReady) synchronizeCapture()
       return
     }
+    if (filter.compareOriginal) return toast("End the material comparison before recording")
     if (!foreground || !capture.active || !surfaceReady || waitingFrames || heat.critical) {
       toast("Wait for the camera to be ready and cool before recording")
       return
@@ -667,6 +668,7 @@ class MainActivity : Activity() {
   private fun toggleLive() {
     val s = stream ?: return
     if (s.isStreaming || net == Net.RECONNECTING) { stopLive("Stopped"); return }
+    if (filter.compareOriginal) return toast("End the material comparison before streaming")
     val ll = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(48, 16, 48, 0) }
     val url = EditText(this).apply { hint = "rtmps://server/app"; inputType = InputType.TYPE_TEXT_VARIATION_URI; setSingleLine() }
     val key = EditText(this).apply {
@@ -927,6 +929,7 @@ class MainActivity : Activity() {
     val reg = MaterialRegistry.parse(assetText("${MaterialRegistry.DIR}/materials.json")) +
       (if (debug) MaterialRegistry.parse(assetText("shaders/material_test/materials.json"), "shaders/material_test") else MaterialRegistry.EMPTY)
     filter.materialRegistry = reg; filter.materialDebug = debug
+    filter.surfaceDetail = prefs.getBoolean("verifiedSurfaceDetail", false)
     filter.materialId = reg.resolve(prefs.getString("materialId", null), debug).id // old prefs / unknown id -> original
     filter.materialAmt = MaterialAmt.clamp(prefs.getFloat(MaterialAmt.prefKey(filter.materialId), MaterialAmt.DEFAULT))
     filter.materialSize = MaterialSize.clamp(prefs.getFloat(MaterialSize.PREF, MaterialSize.DEFAULT)) // one global value, kept across look changes
@@ -936,31 +939,119 @@ class MainActivity : Activity() {
 
   private fun setMaterial(id: String) {
     filter.materialAmt = MaterialAmt.clamp(prefs.getFloat(MaterialAmt.prefKey(id), MaterialAmt.DEFAULT))
+    filter.compareOriginal = false
     filter.materialId = id; prefs.edit().putString("materialId", id).apply()
+  }
+
+  private var materialDialog: android.app.Dialog? = null
+
+  /** A held pointer or key temporarily bypasses material only. Click and TalkBack latch independently. */
+  private fun addComparison(box: LinearLayout) {
+    if (outputActive()) {
+      box.addView(label("Compare original is available after recording or streaming stops."))
+      return
+    }
+    var latched = filter.compareOriginal
+    var held = false
+    val latch = btn("") {}
+    fun show() {
+      filter.compareOriginal = !outputActive() && (latched || held)
+      latch.text = if (latched) "Return to chosen material" else "Compare original"
+      latch.isSelected = latched
+    }
+    fun change() { latched = !latched; show() }
+    val hold = btn("Hold for original", ::change).apply {
+      setOnTouchListener { v,event ->
+        when (event.actionMasked) {
+          MotionEvent.ACTION_DOWN -> { held = true; v.isPressed = true; show() }
+          MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> { held = false; v.isPressed = false; show() }
+        }
+        true
+      }
+      setOnKeyListener { _,key,event ->
+        if (key != android.view.KeyEvent.KEYCODE_SPACE && key != android.view.KeyEvent.KEYCODE_ENTER &&
+            key != android.view.KeyEvent.KEYCODE_DPAD_CENTER) false
+        else { held = event.action == android.view.KeyEvent.ACTION_DOWN; show(); true }
+      }
+      onFocusChangeListener = View.OnFocusChangeListener { _, focused ->
+        if (!focused && held) { held = false; show() }
+      }
+    }
+    latch.setOnClickListener { change() }
+    show()
+    val line = row()
+    for (button in listOf(hold,latch)) line.addView(button,LinearLayout.LayoutParams(0,WRAP_CONTENT,1f))
+    box.addView(line)
   }
 
   /** Look picker (rail Color long-press, Scene tab): pick a look, then tune its strength 0..2 (1 = tuned). Back / outside tap closes. */
   private fun chooseMaterial() {
+    materialDialog?.dismiss()
     val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(0xF0000000.toInt()); setPadding(16, 8, 16, 8) }
     val dlg = android.app.Dialog(this, android.R.style.Theme_Translucent_NoTitleBar).apply {
       setContentView(ScrollView(this@MainActivity).apply { addView(box) })
       setCanceledOnTouchOutside(true)
-      setOnDismissListener { if (currentTab == "Scene" && sheet.visibility == View.VISIBLE) showTab("Scene") }
+      setOnDismissListener {
+        if (materialDialog === this) {
+          filter.compareOriginal = false; materialDialog = null
+          if (foreground && currentTab == "Scene" && sheet.visibility == View.VISIBLE) showTab("Scene")
+        }
+      }
       window?.apply { setGravity(Gravity.BOTTOM); clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND); setLayout(MATCH_PARENT, WRAP_CONTENT) }
     }
     fun fill() {
       box.removeAllViews()
-      val list = filter.materialRegistry.selectable(filter.materialDebug)
+      val reg = filter.materialRegistry
+      val pinned = reg.favorites(prefs.getStringSet("favoriteMaterials",emptySet()).orEmpty())
+      val list = reg.choices(pinned,filter.materialDebug)
       val cur = list.firstOrNull { it.id == filter.materialId }?.id ?: MaterialRegistry.ORIGINAL
       val grid = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
       list.chunked(3).forEach { r ->
         val line = row()
-        r.forEach { m -> line.addView(btn(if (m.id == cur) "● ${m.name}" else m.name) { setMaterial(m.id); fill() }, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f)) }
+        r.forEach { m ->
+          val title = (if (m.id == cur) "● " else "") + (if (m.id in pinned) "★ " else "") + m.name
+          line.addView(btn(title) { setMaterial(m.id); fill() }.apply {
+            isSelected = m.id == cur
+            contentDescription = m.name + if (m.id in pinned) ", favorite" else ""
+          },LinearLayout.LayoutParams(0,WRAP_CONTENT,1f))
+        }
         repeat(3 - r.size) { line.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f)) }
         grid.addView(line)
       }
-      box.addView(ScrollView(this).apply { addView(grid) }, LinearLayout.LayoutParams(MATCH_PARENT, (resources.displayMetrics.heightPixels * 0.34).toInt()))
+      box.addView(ScrollView(this).apply { addView(grid) }, LinearLayout.LayoutParams(MATCH_PARENT, (resources.displayMetrics.heightPixels * 0.25).toInt()))
       if (cur != MaterialRegistry.ORIGINAL) {
+        val look = reg.resolve(cur,filter.materialDebug)
+        addComparison(box)
+        if (look.status == "ship") {
+          box.addView(btn(if (cur in pinned) "Remove ${look.name} from favorites" else "Favorite ${look.name}") {
+            val updated = if (cur in pinned) pinned - cur else pinned + cur
+            prefs.edit().putStringSet("favoriteMaterials",reg.favorites(updated)).apply()
+            fill()
+          })
+        }
+        if (look.surface != null) {
+          val canChange = FrameMetaBox.verifyFrames && arOn && !outputActive()
+          box.addView(toggle("Surface detail",filter.surfaceDetail) {
+            filter.surfaceDetail = it
+            prefs.edit().putBoolean("verifiedSurfaceDetail",it).apply()
+          }.apply { isEnabled = canChange })
+          val note = label("")
+          val refresh = object : Runnable {
+            override fun run() {
+              if (materialDialog !== dlg || !note.isAttachedToWindow) return
+              note.text = when {
+                outputActive() -> "Detail settings are locked during recording or streaming."
+                !arOn -> "Screen detail · use rear Perspective for depth."
+                !FrameMetaBox.verifyFrames -> "Screen detail · camera timestamp verification pending."
+                filter.materialStatus.isNotEmpty() -> filter.materialStatus
+                else -> filter.detailStatus
+              }
+              note.postDelayed(this,500)
+            }
+          }
+          box.addView(note)
+          note.post(refresh)
+        }
         box.addView(slider("Strength (1.00 = tuned)", 0f, 2f, filter.materialAmt) { a ->
           filter.materialAmt = MaterialAmt.clamp(a); prefs.edit().putFloat(MaterialAmt.prefKey(cur), filter.materialAmt).apply()
         })
@@ -981,7 +1072,10 @@ class MainActivity : Activity() {
       }
       box.addView(btn("✕ Close") { dlg.dismiss() })
     }
+    materialDialog = dlg
     fill(); dlg.show()
+    // Keep the camera visible while comparing. The controls scroll independently below it.
+    dlg.window?.setLayout(MATCH_PARENT,(resources.displayMetrics.heightPixels * .56f).toInt())
   }
 
   /** Material Size slider: position t 0..1 maps to size = 2^(4t - 2). Moving it only updates a uniform (no recompile) and persists the global value. */
@@ -1411,6 +1505,8 @@ class MainActivity : Activity() {
   override fun onPause() {
     foreground = false
     session++
+    materialDialog?.dismiss()
+    filter.compareOriginal = false
     surface.holder.removeCallback(preview)
     surfaceReady = false
     thermalListener?.let { power.removeThermalStatusListener(it) }

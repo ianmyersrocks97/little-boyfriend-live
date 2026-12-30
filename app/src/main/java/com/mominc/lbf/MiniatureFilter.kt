@@ -77,6 +77,15 @@ class MiniatureFilter : BaseFilterRender() {
   val materialGate = MaterialGate()
   @Volatile var materialCounters = ""
     private set
+  /** Temporary comparison never replaces the chosen ID or unloads the working chain. */
+  @Volatile var compareOriginal = false
+  @Volatile var surfaceDetail = false
+  @Volatile var detailStatus = "Screen detail"
+    private set
+  private var comparing = false
+  private var detailRequested = false
+  private var inbox: MaterialInbox? = null
+  private var pending: MaterialRenderer? = null
   private var renderer: MaterialRenderer? = null
   private var appliedId = MaterialRegistry.ORIGINAL
   private val disabled = HashSet<String>()
@@ -176,7 +185,13 @@ class MiniatureFilter : BaseFilterRender() {
   }
 
   override fun initGlFilter(context: Context) {
-    assetsMgr = context.assets
+    val assets = context.assets
+    assetsMgr = assets
+    inbox?.close()
+    inbox = MaterialInbox(read = { path -> assets.open(path).bufferedReader(Charsets.UTF_8).use { it.readText() } })
+    pending?.contextLost(); pending = null
+    disabled.clear()
+    materialActive = MaterialRegistry.ORIGINAL; materialStatus = ""
     renderer?.contextLost(); renderer = null; appliedId = MaterialRegistry.ORIGINAL // old programs/FBOs are gone; re-applied on the next tick
     blur = Prog(GlUtil.createProgram(VERT, BLUR_FRAG))
     composite = Prog(GlUtil.createProgram(VERT, COMPOSITE_FRAG))
@@ -243,7 +258,7 @@ class MiniatureFilter : BaseFilterRender() {
     val matched = if (strict) FrameMetaBox.frames.current(selected) else selected
     if (strict && renderMeta != null && matched == null) fresh = true  // drop cached geometry immediately
     val pose = fresh && !switchOnly
-    val matOn = materialActive != MaterialRegistry.ORIGINAL && !bypass
+    val matOn = !comparing && !bypass && (pending != null || materialActive != MaterialRegistry.ORIGINAL)
     val runMaterial = materialGate.tick(pose, fresh && switchOnly, matOn)
     // Hold = don't touch our output texture; encoder still gets a frame with a fresh PTS this tick.
     if (!fresh) return
@@ -278,6 +293,13 @@ class MiniatureFilter : BaseFilterRender() {
       val opaqueIn = (dOn || surf != null) && opaqueGl()
       if (!opaqueIn) surf = null // surface shaders read depth from the held alpha; without the opaque colour copy they stay legacy
       srcTex = runMaterial(if (opaqueIn) opaqueCopy(srcTex) else srcTex, surf)
+      detailStatus = when {
+        !detailRequested -> "Screen detail"
+        !strict -> "Screen detail · needs verified camera timestamps"
+        matched == null -> "Screen detail · no matched depth"
+        surf == null -> "Screen detail · " + depthNote.ifEmpty { "depth unavailable" }
+        else -> renderer?.surfaceLimitation()?.ifEmpty { "Surface detail active" } ?: "Screen detail"
+      }
     }
 
     val out = getRenderHandler().fboId[0]
@@ -325,36 +347,92 @@ class MiniatureFilter : BaseFilterRender() {
     renderMs = (System.nanoTime() - now) / 1e6f
   }
 
-  /** Apply a requested material id on the GL thread: compile once, fall back to Original on any failure (never black). */
+  /** Only the newest prepared text may enter the GL context. Keep rendering the old chain meanwhile. */
   private fun syncMaterial() {
-    if (materialAmt != appliedAmt) { appliedAmt = materialAmt; switchPending = true; needsRender = true }
-    if (materialSize != appliedSize) { appliedSize = materialSize; switchPending = true; needsRender = true }
     val want = materialId
-    if (want == appliedId) return
-    appliedId = want
-    switchPending = true; needsRender = true; materialGate.onSwitch()
+    if (compareOriginal != comparing || detailRequested != surfaceDetail) {
+      comparing = compareOriginal
+      detailRequested = surfaceDetail
+      switchPending = true; needsRender = true
+    }
+    if (materialSize != appliedSize) {
+      appliedSize = materialSize
+      switchPending = true; needsRender = true
+    }
+    if (want == materialActive && materialAmt != appliedAmt) {
+      appliedAmt = materialAmt
+      switchPending = true; needsRender = true
+    }
+    if (pending != null && pending?.activeId != want) { pending?.unload(); pending = null }
+    if (want != appliedId) {
+      inbox?.cancel()
+      appliedId = want
+      materialStatus = ""
+    }
+    if (want == materialActive || comparing || bypass || pending != null) return
+    if (want in disabled && materialStatus.isNotEmpty()) return
     val m = materialRegistry.resolve(want, materialDebug)
-    if (m.isOriginal) { renderer?.unload(); materialActive = MaterialRegistry.ORIGINAL; if (want == MaterialRegistry.ORIGINAL) materialStatus = ""; return }
-    if (m.id in disabled) { materialActive = MaterialRegistry.ORIGINAL; materialStatus = "${m.name} unavailable, using Original"; return }
+    if (m.id in disabled) { unavailable(m); return }
     val mgr = assetsMgr ?: return
-    try {
-      val r = renderer ?: MaterialRenderer(mgr).also { renderer = it }
-      r.load(m, m.dir)
-      materialActive = m.id; materialStatus = ""
-    } catch (e: Exception) { failMaterial(m, e) }
+    if (m.isOriginal) {
+      renderer?.unload(); renderer = null
+      materialActive = MaterialRegistry.ORIGINAL
+    } else {
+      val ready = inbox?.request(m)
+      if (ready == null) { materialStatus = "Preparing ${m.name}"; return }
+      inbox?.cancel()
+      val candidate = MaterialRenderer(mgr)
+      try {
+        candidate.load(ready.getOrThrow())
+        if (want != materialId || compareOriginal) { candidate.unload(); return }
+        pending = candidate
+      } catch (_: Exception) {
+        rejectCandidate(candidate)
+        unavailable(m)
+        return
+      }
+    }
+    switchPending = true; needsRender = true; materialGate.onSwitch()
   }
 
   private fun runMaterial(src: Int, surf: SurfaceInput? = null): Int {
+    val seed = ((frameId * 0.6180339887) % 1.0).toFloat()
+    val next = pending
+    pending = null
+    if (next != null) {
+      val requested = next.activeId
+      try {
+        val amt = materialAmt
+        val image = next.render(src,width,height,seed,amt,surf,appliedSize)
+        if (requested == materialId && !compareOriginal) {
+          val old = renderer
+          renderer = next; appliedAmt = amt; materialActive = requested; materialStatus = ""
+          old?.unload()
+          return image
+        }
+      } catch (_: Exception) { unavailable(materialRegistry.resolve(requested,materialDebug)) }
+      rejectCandidate(next)
+    }
     val r = renderer ?: return src
-    val id = materialActive
-    return try { r.render(src, width, height, ((frameId * 0.6180339887) % 1.0).toFloat(), appliedAmt, surf, appliedSize) }
-    catch (e: Exception) { failMaterial(materialRegistry.resolve(id, materialDebug), e); src }
+    return try { r.render(src,width,height,seed,appliedAmt,surf,appliedSize) }
+    catch (_: Exception) {
+      val m = materialRegistry.resolve(materialActive,materialDebug)
+      r.unload(); renderer = null; materialActive = MaterialRegistry.ORIGINAL; unavailable(m)
+      src
+    }
   }
 
-  private fun failMaterial(m: Material, e: Exception) {
-    disabled.add(m.id); renderer?.unload(); materialActive = MaterialRegistry.ORIGINAL
-    materialStatus = "${m.name} unavailable, using Original"
-    android.util.Log.w("LBF", "material ${m.id} disabled: ${e.message}")
+  private fun rejectCandidate(candidate: MaterialRenderer) {
+    candidate.unload()
+    // Only on the failed/cancelled path. Keep its GL state out of the validated chain.
+    glActiveTexture(GL_TEXTURE0); glBindFramebuffer(GL_FRAMEBUFFER,0)
+    for (i in 0..7) if (glGetError() == GL_NO_ERROR) break
+  }
+
+  private fun unavailable(m: Material) {
+    disabled.add(m.id)
+    val still = materialRegistry.resolve(materialActive,materialDebug).name
+    materialStatus = "${m.name} unavailable · showing $still"
   }
 
   // ------------------------------------------------------------------ Miniature Perspective
@@ -381,7 +459,8 @@ class MiniatureFilter : BaseFilterRender() {
     if (!on) { liveSinceMs = -1; focusTracker.reset(); focusMeters = Float.NaN }
     if (on != depthActive) needsRender = true // re-render the held pose once so the held image matches the new tier
     depthActive = on
-    val sl = tier >= Quality.Q1 && PerspectiveFlags.surfaceMaterials && live
+    // Existing diagnostic preference keeps the original behaviour until the verified path ships.
+    val sl = tier >= Quality.Q1 && (PerspectiveFlags.surfaceMaterials || (strict && surfaceDetail)) && live
     if (sl != surfLive) { surfLive = sl; if (materialActive != MaterialRegistry.ORIGINAL) needsRender = true } // re-render the held pose once with/without surface mapping
     depthNote = when {
       meta == null -> "no ARCore frames"
@@ -620,7 +699,10 @@ class MiniatureFilter : BaseFilterRender() {
       if (opaqueReady) { glDeleteFramebuffers(1, opF, 0); glDeleteRenderbuffers(1, opR, 0); glDeleteTextures(1, opT, 0) }
       dGlReady = false; opaqueReady = false
     }
+    inbox?.close(); inbox = null
+    pending?.unload(); pending = null
     renderer?.unload(); renderer = null; appliedId = MaterialRegistry.ORIGINAL
+    materialActive = MaterialRegistry.ORIGINAL; compareOriginal = false; comparing = false
     if (::blur.isInitialized) {
       glDeleteProgram(blur.id); glDeleteProgram(composite.id); glDeleteProgram(copy.id); glDeleteProgram(down.id)
     }

@@ -5,6 +5,14 @@ import org.junit.Test
 
 /** Cell materials (Digital Mosaic): registry parse + grid maths shared with the web harness. */
 class MaterialGridTest {
+  @Test fun allSizeChangesKeepCoverageAtEverySupportedShortSide() {
+    for (width in listOf(540,720,1080)) for (size in listOf(.25f,1f,4f)) {
+      val cell = MaterialGrid.cellPx(18,width,size)
+      val count = MaterialGrid.count(width,cell)
+      assertTrue(count*cell >= width && (count-1)*cell < width)
+    }
+  }
+
   @Test fun parsesCellAndGridFlag() {
     val m = MaterialRegistry.parse("""{"schema":1,"materials":[{"id":"x","name":"X","status":"ship","cell":[8,12],
       "passes":[{"frag":"a.glsl","grid":true},{"frag":"b.glsl","scale":0.5}]},

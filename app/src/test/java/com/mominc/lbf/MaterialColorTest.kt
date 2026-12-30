@@ -5,6 +5,14 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class MaterialColorTest {
+  @Test fun frameColorsRemainIndependentOfLookFavorites() {
+    for ((id,palette) in MaterialColor.PALETTES) {
+      val i = MaterialColor.clamp(id,palette.size - 1)
+      assertTrue(MaterialColor.prefKey(id) !in listOf("favoriteMaterials","materialId","verifiedSurfaceDetail"))
+      assertEquals(i,MaterialColor.clamp(id,i))
+    }
+  }
+
   @Test fun everyFrameHasOriginalFirstAndFourToFiveAlternatives() {
     for (id in listOf("dollhouse", "birdhouse", "mason_jar", "cardboard_box")) {
       val p = MaterialColor.PALETTES.getValue(id)

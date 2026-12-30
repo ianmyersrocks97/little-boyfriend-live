@@ -5,6 +5,19 @@ import org.junit.Test
 
 /** LB 0.16.0 plan section 3: Material Size maths + shipped registry wiring. */
 class MaterialSizeTest {
+  @Test fun sizeChangesUseUniformsOnTheSamePreparedLook() {
+    val m = Material("test","Test","ship",listOf(MaterialPass("x.glsl",1f)),emptyList())
+    var reads = 0
+    val f = MaterialFiles.read(m) { reads++; "void main(){}" }
+    val fragment = f.fragments.single()
+    repeat(50) {
+      val size = MaterialSize.fromT(it / 49f)
+      assertTrue(size in .25f..4f)
+      assertSame(fragment,f.fragments.single())
+    }
+    assertEquals(2,reads)
+  }
+
   @Test fun logMapIsTwoToFourTMinusTwo() {
     assertEquals(0.25f, MaterialSize.fromT(0f), 1e-6f); assertEquals(1f, MaterialSize.fromT(.5f), 1e-6f); assertEquals(4f, MaterialSize.fromT(1f), 1e-6f)
     assertEquals(0.5f, MaterialSize.fromT(.25f), 1e-6f); assertEquals(2f, MaterialSize.fromT(.75f), 1e-6f)

@@ -4,6 +4,56 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class MaterialTest {
+  @Test fun shippedFilesPrepareBothPrecisionPathsAndFavoritesNeverExposeTheLab() {
+    val root = java.io.File("src/main/assets")
+    val reg = MaterialRegistry.parse(java.io.File(root,"shaders/material/materials.json").readText())
+    val visible = reg.selectable(false)
+    assertEquals(22,visible.size)
+    assertEquals(11,reg.materials.count { it.surface != null })
+    assertEquals(10,visible.count { it.surface != null })
+    assertEquals(listOf("mosaic_tiles"),reg.materials.filter { it.surface != null && it !in visible }.map { it.id })
+    val pick = visible.last()
+    val saved = setOf(pick.id,"original","unknown","../../outside") + reg.materials.filter { it.status != "ship" }.map { it.id }
+    assertEquals(setOf(pick.id),reg.favorites(saved))
+    assertEquals(listOf("original",pick.id),reg.choices(saved,false).take(2).map { it.id })
+    assertTrue(reg.choices(saved,false).all { it.status == "ship" })
+    for (m in visible) {
+      if (m.isOriginal) { assertTrue(m.passes.isEmpty()); continue }
+      val files = MaterialFiles.read(m) { java.io.File(root,it).readText() }
+      assertEquals(m.passes.size,files.fragments.size)
+      assertEquals(m.id,m.surface != null,files.surface != null)
+      for (pass in files.fragments + listOfNotNull(files.surface)) {
+        assertTrue(pass.high.contains("void main"))
+        assertFalse(pass.normal.contains("precision highp float;"))
+      }
+    }
+  }
+
+  @Test fun coalescesRapidSelectionsAndNeverPublishesAfterRelease() {
+    val first = java.util.concurrent.CountDownLatch(1)
+    val resume = java.util.concurrent.CountDownLatch(1)
+    val background = java.util.concurrent.Executors.newSingleThreadExecutor()
+    val paths = java.util.concurrent.CopyOnWriteArrayList<String>()
+    val inbox = MaterialInbox({ path ->
+      paths.add(path)
+      if (path.endsWith("/0.glsl")) { first.countDown(); check(resume.await(10,java.util.concurrent.TimeUnit.SECONDS)) }
+      "void main(){}"
+    }, background)
+    fun item(i: Int) = Material("$i","$i","ship",listOf(MaterialPass("$i.glsl",1f)),emptyList())
+    try {
+      assertNull(inbox.request(item(0)))
+      assertTrue(first.await(10,java.util.concurrent.TimeUnit.SECONDS))
+      repeat(50) { assertNull(inbox.request(item(it+1))) }
+      resume.countDown()
+      background.submit { }.get(10,java.util.concurrent.TimeUnit.SECONDS)
+      val linked = inbox.request(item(50))!!.getOrThrow()
+      assertEquals("50",linked.material.id)
+      assertEquals(2,paths.count { !it.endsWith("common.glsl") })
+      repeat(100) { assertSame(linked,inbox.request(item(50))!!.getOrThrow()) }
+    } finally { resume.countDown(); inbox.close() }
+    assertNull(inbox.request(item(50)))
+  }
+
   private val json = """{ "schema": 1, "version": "m1", "materials": [
     { "id": "original", "name": "Original", "status": "ship", "passes": [] },
     { "id": "anime_cel", "name": "Anime", "status": "ship", "passes": [ {"frag": "a.glsl", "scale": 0.5}, {"frag": "b.glsl"} ], "textures": ["paper.png", {"file": "x.png"}] },

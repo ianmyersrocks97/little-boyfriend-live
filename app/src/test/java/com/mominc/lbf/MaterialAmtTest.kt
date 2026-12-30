@@ -4,6 +4,17 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class MaterialAmtTest {
+  @Test fun repeatedCompareDoesNotAdvancePoseOrRunTheOriginalMaterial() {
+    val gate = MaterialGate()
+    assertTrue(gate.tick(true,false,true))
+    repeat(50) {
+      assertFalse(gate.tick(false,true,false))
+      assertTrue(gate.tick(false,true,true))
+    }
+    assertEquals(1L,gate.poseAccepted)
+    assertEquals(51L,gate.executions)
+  }
+
   @Test fun clampKeepsRangeAndDefaultsNaN() {
     assertEquals(0f, MaterialAmt.clamp(-3f), 0f); assertEquals(2f, MaterialAmt.clamp(9f), 0f)
     assertEquals(1.3f, MaterialAmt.clamp(1.3f), 0f); assertEquals(1f, MaterialAmt.clamp(Float.NaN), 0f)

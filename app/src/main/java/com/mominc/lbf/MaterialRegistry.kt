@@ -34,6 +34,16 @@ class MaterialRegistry(val materials: List<Material>) {
   fun selectable(debug: Boolean): List<Material> =
     listOf(ORIGINAL_MATERIAL) + materials.filter { !it.isOriginal && (it.status == "ship" || (debug && it.status == "candidate")) && it.passes.isNotEmpty() }
 
+  /** No lab IDs or asset paths from preferences. Preserve the catalogue's ordering. */
+  fun favorites(ids: Set<String>): Set<String> = selectable(false)
+    .filter { !it.isOriginal && it.id in ids }.mapTo(linkedSetOf()) { it.id }
+
+  fun choices(ids: Set<String>, debug: Boolean): List<Material> {
+    val all = selectable(debug)
+    val pinned = favorites(ids)
+    return all.sortedBy { when { it.isOriginal -> 0; it.id in pinned -> 1; else -> 2 } }
+  }
+
   /** Never null: anything unknown, rejected or hidden falls back to Original. */
   fun resolve(id: String?, debug: Boolean): Material =
     selectable(debug).firstOrNull { it.id == id } ?: ORIGINAL_MATERIAL
@@ -157,5 +167,98 @@ class MaterialGate {
     val run = render && active
     if (run) executions++
     return run
+  }
+}
+
+/** Immutable text for a single selected look. Only the worker reads shader assets. */
+internal data class ShaderText(val high: String, val normal: String) {
+  operator fun get(highp: Boolean) = if (highp) high else normal
+}
+
+internal data class MaterialFiles(
+  val material: Material,
+  val fragments: List<ShaderText>,
+  val surface: ShaderText?,
+  val mix: ShaderText,
+) {
+  companion object {
+    fun read(m: Material, read: (String) -> String): MaterialFiles {
+      fun text(name: String) = read("${m.dir}/$name")
+      // Include the precision directive inside the shared surface library as well as each pass.
+      fun both(assemble: (Boolean) -> String) = ShaderText(assemble(true),
+        assemble(false).replace("precision highp float;", "precision mediump float;"))
+      val common = try { text("common.glsl") } catch (_: java.io.FileNotFoundException) { "" }
+      val lib by lazy { text("surface.glsl") }
+      val main by lazy { text("surface_main.glsl") }
+      val passes = m.passes.map { pass ->
+        val body = text(pass.frag)
+        if (pass.surf) both { MaterialShaderSource.surfaceFragment(common,lib,body,main,false,it) }
+        else both { MaterialShaderSource.fragment(common,body,it) }
+      }
+      val surface = m.surface?.let { name ->
+        runCatching {
+          val body = text(name)
+          both { MaterialShaderSource.surfaceFragment(common,lib,body,main,true,it) }
+        }.getOrNull()
+      }
+      return MaterialFiles(m, passes, surface, both { MaterialShaderSource.fragment("",MaterialAmt.MIX_FRAG,it) })
+    }
+  }
+}
+
+/** One reader and one replaceable request. Slow IO cannot publish a cancelled selection. */
+internal class MaterialInbox(
+  private val read: (String) -> String,
+  private val worker: java.util.concurrent.ExecutorService =
+    java.util.concurrent.Executors.newSingleThreadExecutor { r -> Thread(r, "MaterialFiles").apply { isDaemon = true } },
+) {
+  private var wanted: Material? = null
+  private var running = false
+  private var ready: Result<MaterialFiles>? = null
+  private var revision = 0
+  private var closed = false
+
+  @Synchronized fun request(m: Material): Result<MaterialFiles>? {
+    if (closed) return null
+    if (m != wanted) {
+      revision++
+      wanted = m
+      ready = null
+    }
+    if (!running && ready == null) {
+      running = true
+      worker.execute(::drain)
+    }
+    return ready
+  }
+
+  private fun drain() {
+    while (true) {
+      val m: Material
+      val stamp: Int
+      synchronized(this) {
+        m = wanted ?: run { running = false; return }
+        stamp = revision
+      }
+      val result = runCatching { MaterialFiles.read(m, read) }
+      synchronized(this) {
+        if (stamp == revision) {
+          ready = result
+          running = false
+          return
+        }
+      }
+    }
+  }
+
+  @Synchronized fun cancel() {
+    revision++
+    wanted = null
+    ready = null
+  }
+  @Synchronized fun close() {
+    closed = true
+    cancel()
+    worker.shutdownNow()
   }
 }
