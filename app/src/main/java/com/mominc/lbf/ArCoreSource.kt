@@ -130,9 +130,8 @@ class ArCoreSource(
       var uvReady = false
       var depthBuf: ByteBuffer? = null
       var dW = 0; var dH = 0
-      var wroteDepth = false
-      var depthTs = 0L
-      var depthImgTs = 0L // the depth Image's own timestamp (0 = build did not report one); kept across NotYetAvailable so repeats dedupe
+      val observations = DepthEvidence()
+      var wasTracking = false
       var sinceNs = System.nanoTime(); var frames = 0; var fps = 0f
       val mtx = FloatArray(16)
 
@@ -141,20 +140,21 @@ class ArCoreSource(
           appliedTurn = displayTurn
           s.setDisplayGeometry(appliedTurn, w, h)
           uvReady = false
-          wroteDepth = false
-          depthTs = 0L
-          depthImgTs = 0L
+          observations.reset()
           FrameMetaBox.reset()
         }
         val frame: Frame = s.update() // BLOCKING: paced by the camera
         val ts = frame.timestamp
         val cam = frame.camera
         val tracking = cam.trackingState == TrackingState.TRACKING
+        if (wasTracking && !tracking) {
+          observations.reset()
+          FrameMetaBox.reset()
+        }
+        wasTracking = tracking
         if (uvReady && frame.hasDisplayGeometryChanged()) {
           uvReady = false
-          wroteDepth = false
-          depthTs = 0L
-          depthImgTs = 0L
+          observations.reset()
           FrameMetaBox.reset()
         }
         if (!uvReady) {
@@ -163,6 +163,7 @@ class ArCoreSource(
         }
 
         // ---- depth: acquire, upload, always close the Image.
+        var uploaded: Long? = null
         try {
           frame.acquireDepthImage16Bits().use { img ->
             val p = img.planes[0]
@@ -180,15 +181,13 @@ class ArCoreSource(
             GLES20.glPixelStorei(GLES20.GL_UNPACK_ALIGNMENT, 1)
             GLES20.glTexSubImage2D(GLES20.GL_TEXTURE_2D, 0, 0, 0, iw, ih, GLES20.GL_LUMINANCE_ALPHA, GLES20.GL_UNSIGNED_BYTE, b)
             // ARCore's depth image carries the camera frame's timestamp; if a build reports 0 it is the current frame's own depth.
-            depthTs = if (img.timestamp > 0) img.timestamp else ts
-            depthImgTs = img.timestamp
-            wroteDepth = true
+            uploaded = img.timestamp
           }
         } catch (_: NotYetAvailableException) {
           // normal during start-up / low motion: keep the last upload, the staleness rule below decides if it is still usable
         }
-        val ageMs = if (wroteDepth) DepthStaleness.ageMs(ts, depthTs) else Float.NaN
-        val depthOn = wroteDepth && !DepthStaleness.isStale(ageMs)
+        val ageMs = observations.age(ts, uploaded, tracking)
+        val depthOn = !DepthStaleness.isStale(ageMs)
 
         // ---- draw into RootEncoder's SurfaceTexture (alpha = depth code; 255 = none)
         GLES20.glViewport(0, 0, w, h)
@@ -205,7 +204,6 @@ class ArCoreSource(
         GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4)
         GLES20.glDisableVertexAttribArray(aPos); GLES20.glDisableVertexAttribArray(aUv)
         GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
-        egl.present(ts)
 
         // ---- per-frame metadata in MiniatureFilter's output space
         val ti = cam.textureIntrinsics
@@ -214,18 +212,20 @@ class ArCoreSource(
         frame.transformCoordinates2d(Coordinates2d.TEXTURE_TEXELS, inPts, Coordinates2d.VIEW, outPts)
         val k = ArFraming.intrinsicsInOutput(f[0], f[1], outPts[0], outPts[1], outPts[2], outPts[3], outPts[4], outPts[5], h.toFloat())
         cam.displayOrientedPose.toMatrix(mtx, 0)
-        FrameMetaBox.latest = FrameMeta(
+        val meta = FrameMeta(
           timestampNs = ts, sessionEpoch = FrameMetaBox.epoch, outW = w, outH = h,
           fx = k[0], fy = k[1], cx = k[2], cy = k[3],
           cameraToWorld = mtx.copyOf(), upWorld = floatArrayOf(0f, 1f, 0f),
-          tracking = tracking, depthLive = wroteDepth, depthAgeMs = if (ageMs.isNaN()) 9999f else ageMs,
-          depthTimestampNs = if (wroteDepth) depthImgTs else 0L,
+          tracking = tracking, depthLive = depthOn, depthAgeMs = if (ageMs.isNaN()) 9999f else ageMs,
+          depthTimestampNs = if (depthOn) observations.imageNs else 0L,
         )
+        egl.present(meta)
+        if (FrameMetaBox.epoch == meta.sessionEpoch) FrameMetaBox.latest = meta
 
         frames++
         val now = System.nanoTime()
         if (now - sinceNs >= 1_000_000_000L) { fps = frames * 1e9f / (now - sinceNs); frames = 0; sinceNs = now }
-        status = ArStatus(if (tracking) "tracking" else "searching", tracking, wroteDepth && depthOn, if (ageMs.isNaN()) -1f else ageMs, fps, if (dW > 0) "${dW}x$dH" else "")
+        status = ArStatus(if (tracking) "tracking" else "searching", tracking, depthOn, if (ageMs.isNaN()) -1f else ageMs, fps, if (dW > 0) "${dW}x$dH" else "")
       }
     } catch (t: Throwable) {
       if (running) fail = "${t.javaClass.simpleName}${t.message?.let { ": $it" } ?: ""}"
@@ -286,9 +286,17 @@ class ArCoreSource(
       check(EGL14.eglMakeCurrent(dpy, surf, surf, ctx)) { "eglMakeCurrent" }
     }
 
-    fun present(tsNs: Long) {
-      EGLExt.eglPresentationTimeANDROID(dpy, surf, tsNs)
-      check(EGL14.eglSwapBuffers(dpy, surf)) { "eglSwapBuffers (surface lost)" }
+    fun present(meta: FrameMeta) {
+      val stamped = EGLExt.eglPresentationTimeANDROID(dpy, surf, meta.timestampNs)
+      val join = FrameMetaBox.verifyFrames
+      if (join) FrameMetaBox.frames.prepare(meta, System.nanoTime(), stamped)
+      var swapped = false
+      try {
+        swapped = EGL14.eglSwapBuffers(dpy, surf)
+        check(swapped) { "eglSwapBuffers (surface lost)" }
+      } finally {
+        if (!swapped && join) FrameMetaBox.frames.failed(meta)
+      }
     }
 
     fun release() {

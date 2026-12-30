@@ -247,6 +247,7 @@ class MainActivity : Activity() {
     topDown.onFirstReady = null
     topDown.setEngine(false)
     vf.stop()
+    filter.presentationNs = null
     glass.guideFrame = null
     glass.heldBand = null
     guides.update(null, null)
@@ -438,6 +439,8 @@ class MainActivity : Activity() {
 
   private fun setupStream(epoch: Long): Boolean {
     val callbacks = networkCallbacks(epoch)
+    FrameMetaBox.verifyFrames = applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE != 0 &&
+      intent?.getBooleanExtra("verifyDepthFrames", false) == true
     // Perspective on at start-up: ARCore camera if it checks out (no install prompt here; only the toggle tap may start one).
     var pre: GenericStream? = null
     if (PerspectiveFlags.enabled && !front && !arUnavailable) {
@@ -460,6 +463,9 @@ class MainActivity : Activity() {
     // The camera has already been oriented by RootEncoder. Guides start in
     // the portrait FBO and use the same non-reflected final transform as photos.
     val gl = s.getGlInterface()
+    // RootEncoder 2.8.1 updates this exact texture before drawing any filter.
+    filter.presentationNs = if (FrameMetaBox.verifyFrames && arOn)
+      ({ gl.getSurfaceTexture().timestamp }) else null
     gl.setIsPreviewHorizontalFlip(false)
     gl.setIsStreamHorizontalFlip(false)
     gl.setIsPreviewVerticalFlip(false)
@@ -570,7 +576,7 @@ class MainActivity : Activity() {
 
   private fun perspectiveLine(): String {
     if (!PerspectiveFlags.enabled) return "Perspective: off" + if (arReason.isNotEmpty()) " ($arReason)" else ""
-    val q = filter.qualityTier.name
+    val q = filter.qualityTier.name + if (FrameMetaBox.verifyFrames) " · " + filter.joinStatus else ""
     val fps = "%.0f".format(filter.stats.ticksPerSec)
     val a = arSrc?.let { ArCoreGate.status(it) }
     val ar = if (arOn && a != null) "AR ${a.state} · tracking ${if (a.tracking) "yes" else "no"} · depth ${if (a.depthLive) "live" else "no"} ${if (a.depthAgeMs >= 0) "${a.depthAgeMs.toInt()} ms" else "-"} ${a.depthSize} · cam ${"%.0f".format(a.fps)} fps"

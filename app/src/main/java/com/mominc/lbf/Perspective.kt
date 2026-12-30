@@ -90,7 +90,7 @@ data class FrameMeta(
   /** World up unit vector (gravity opposite), world frame. */
   val upWorld: FloatArray,
   val tracking: Boolean,
-  /** True when at least one depth frame has been written into alpha for this epoch. */
+  /** Valid alpha on this capture, independent of any later display hold. */
   val depthLive: Boolean,
   /** Age of the depth observation behind this frame's alpha, ms (ARCore depth timestamp vs frame timestamp). */
   val depthAgeMs: Float,
@@ -101,12 +101,14 @@ data class FrameMeta(
   val depthTimestampNs: Long = 0L,
 )
 
-/** Latest-frame mailbox: producer overwrites, consumer reads the newest; never a backlog. */
+/** Latest remains the default until fresh depth through the encoder has been measured on a device. */
 object FrameMetaBox {
   @Volatile var latest: FrameMeta? = null
   /** Bump on camera reconfiguration / tracking reset; consumers drop cached geometry when it changes. */
   @Volatile var epoch = 0
-  fun reset() { epoch++; latest = null }
+  @Volatile internal var verifyFrames = false
+  internal val frames = FrameMetadataRing()
+  fun reset() { epoch++; frames.reset(epoch); latest = null }
 }
 
 /**

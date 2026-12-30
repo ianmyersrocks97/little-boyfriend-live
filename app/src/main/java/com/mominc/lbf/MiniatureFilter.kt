@@ -119,6 +119,15 @@ class MiniatureFilter : BaseFilterRender() {
   private var lumaW = 32; private var lumaH = 32
   private var lumaBuf: ByteBuffer? = null
   private var lumaPrev: ByteArray? = null
+  private var lumaA = ByteArray(0)
+  private var lumaB = ByteArray(0)
+  private val depthCodes = IntArray(DS_W * DS_H)
+  private val depthBand = BooleanArray(DS_W * DS_H)
+  private var poseMeta: PoseMetadata? = null
+  private var renderMeta: FrameMeta? = null
+  @Volatile internal var presentationNs: (() -> Long)? = null
+  @Volatile var joinStatus = "awaiting frames"
+    private set
   private val onsetDet = MotionOnset()
   private var shownId = -1L
   private var tempoUnique = 0
@@ -198,14 +207,19 @@ class MiniatureFilter : BaseFilterRender() {
     // the 2nd call must not count as a tick or re-render. Output FBO already holds the image.
     if (cadence.isDuplicate(now)) return
     val persp = PerspectiveFlags.enabled
-    updateQuality(now, persp)
+    val strict = FrameMetaBox.verifyFrames
+    val source = if (!persp) null else if (strict) {
+      val stamp = try { presentationNs?.invoke() ?: 0L } catch (_: RuntimeException) { 0L }
+      FrameMetaBox.frames.consume(stamp)
+    } else FrameMetaBox.latest
+    updateQuality(now, persp, source, strict)
     val p = params
     val tempoOn = tempo && anticipate && !motionBypass
     val slow = slowRate > 0f && !motionBypass && !tempo
     val slowLive = slow && !recording // recording: plain scene at recordFps, retimed on export (no live burst baked in)
     val live = tempoOn || slowLive    // both keep the pooled ring
     cadence.uniqueFps = if (motionBypass) 0f else if (tempo) 8f else if (slowLive) 8f else if (slow) SlowMotion.recordFps(slowRate, savedSpeed) else p[I_CADENCE]
-    if (tempoOn) ingest(now) else if (slowLive) ingestSlow(now) else freeRing()
+    if (tempoOn) ingest(now, source) else if (slowLive) ingestSlow(now, source) else freeRing()
     if (!slowLive) slowStatus = ""
 
     syncMaterial()
@@ -224,12 +238,19 @@ class MiniatureFilter : BaseFilterRender() {
       }
     }
     publishStats(now, live, tempoOn)
+    // A material-only rerender selects the same slot and metadata as the held pose.
+    val selected = if (strict && live) poseMeta?.get(shownId) else source
+    val matched = if (strict) FrameMetaBox.frames.current(selected) else selected
+    if (strict && renderMeta != null && matched == null) fresh = true  // drop cached geometry immediately
     val pose = fresh && !switchOnly
     val matOn = materialActive != MaterialRegistry.ORIGINAL && !bypass
     val runMaterial = materialGate.tick(pose, fresh && switchOnly, matOn)
     // Hold = don't touch our output texture; encoder still gets a frame with a fresh PTS this tick.
     if (!fresh) return
     needsRender = false; switchPending = false
+    renderMeta = matched
+    if (strict) joinStatus = if (matched == null) "colour only · no verified depth frame" else
+      "matched " + matched.timestampNs + " · depth " + matched.depthAgeMs.toInt() + " ms"
     if (pose) frameId++ // = selected pose changed (grain-seed hook for the look worker); a material switch keeps the pose + seed
     // Material stage: held pose -> material -> tilt-shift. Original never reaches here (exact bypass: no pass, no copy).
     // Perspective: depth rides in the held texture's ALPHA. Keep that texture for the depth reads (material output may write alpha 1).
@@ -240,9 +261,9 @@ class MiniatureFilter : BaseFilterRender() {
       val st = sceneStage
       if (st != null && PerspectiveFlags.meshOn) { // after the held pose, before the material stage
         if (st !== stageInit) { stageInit?.release(); st.init(width, height); stageInit = st }
-        srcTex = st.process(srcTex, width, height, FrameMetaBox.latest); depthTex = srcTex
+        srcTex = st.process(srcTex, width, height, matched); depthTex = srcTex
       }
-      if (PerspectiveFlags.depthFocus && depthGl()) {
+      if ((!strict || matched != null) && PerspectiveFlags.depthFocus && depthGl()) {
         dOn = depthActive
         val d = PerspectiveFlags.debugView
         if (d == DebugView.DEPTH || d == DebugView.VALIDITY || d == DebugView.NORMALS) dbg = d
@@ -252,7 +273,7 @@ class MiniatureFilter : BaseFilterRender() {
     // Materials never see the depth alpha (some feed alpha into later passes): hand them an opaque copy. Surface variants additionally get the
     // held depth texture + intrinsics (Phase 4); flag off / no live depth = null = today's shaders byte-for-byte.
     if (runMaterial) {
-      val m = FrameMetaBox.latest
+      val m = matched
       var surf = if (persp && surfLive && m != null) SurfaceMath.fromMeta(m, depthTex, width, height, focusMeters) else null
       val opaqueIn = (dOn || surf != null) && opaqueGl()
       if (!opaqueIn) surf = null // surface shaders read depth from the held alpha; without the opaque colour copy they stay legacy
@@ -339,14 +360,17 @@ class MiniatureFilter : BaseFilterRender() {
   // ------------------------------------------------------------------ Miniature Perspective
 
   /** Q0/Q1 controller, once per output tick. Flag off: nothing but a cheap reset. */
-  private fun updateQuality(nowNs: Long, flagOn: Boolean) {
+  private fun updateQuality(nowNs: Long, flagOn: Boolean, meta: FrameMeta?, strict: Boolean) {
     if (!flagOn) {
       if (qualityTier != Quality.Q0 || depthActive || surfLive) { quality.reset(); qualityTier = Quality.Q0; depthActive = false; surfLive = false; liveSinceMs = -1; focusTracker.reset(); focusMeters = Float.NaN; depthNote = "" }
       return
     }
-    val meta = FrameMetaBox.latest
+    if (meta?.sessionEpoch != lastMeta?.sessionEpoch) {
+      quality.reset(); focusTracker.reset(); focusMeters = Float.NaN; liveSinceMs = -1
+      if (strict) needsRender = true
+    }
     if (meta !== lastMeta) { lastMeta = meta; lastMetaNs = nowNs }
-    val fresh = meta != null && nowNs - lastMetaNs < META_STALE_NS // no new frame metadata for 0.5 s = camera gone
+    val fresh = meta != null && (strict || nowNs - lastMetaNs < META_STALE_NS) // no new frame metadata for 0.5 s = camera gone
     val tracking = fresh && meta!!.tracking
     val live = tracking && meta!!.depthLive && !DepthStaleness.isStale(meta.depthAgeMs)
     val nowMs = nowNs / 1_000_000
@@ -410,15 +434,15 @@ class MiniatureFilter : BaseFilterRender() {
     pass(dSample, dsF[0], DS_W, DS_H) { bindTex(dSample, "uTex", 0, depthTex) }
     val b = dsBuf!!; b.clear()
     glReadPixels(0, 0, DS_W, DS_H, GL_RGBA, GL_UNSIGNED_BYTE, b)
-    val codes = IntArray(DS_W * DS_H) { b.get(it * 4).toInt() and 255 }
-    val band = FocusBand.mask(DS_W, DS_H, p[Look.idx("focusY")], p[Look.idx("focusWidth")], Math.toRadians(p[Look.idx("angle")].toDouble()).toFloat(), width.toFloat() / height)
-    val inv = focusTracker.update(nowMs, codes, band)
+    for (i in depthCodes.indices) depthCodes[i] = b.get(i * 4).toInt() and 255
+    val band = FocusBand.mask(DS_W, DS_H, p[Look.idx("focusY")], p[Look.idx("focusWidth")], Math.toRadians(p[Look.idx("angle")].toDouble()).toFloat(), width.toFloat() / height, depthBand)
+    val inv = focusTracker.update(nowMs, depthCodes, band)
     focusMeters = if (inv.isNaN()) Float.NaN else 1f / inv
   }
 
   private fun setDepthUniforms(c: Prog, depthTex: Int, nowMs: Long) {
     bindTex(c, "sD", 5, depthTex)
-    val m = FrameMetaBox.latest
+    val m = renderMeta
     val fxn = if (m != null) m.fx / m.outW else 1.3f; val fyn = if (m != null) m.fy / m.outH else 1.3f * width / height
     val cxn = if (m != null) m.cx / m.outW else 0.5f; val cyn = if (m != null) m.cy / m.outH else 0.5f
     glUniform2f(c.u("uFocalN"), fxn, fyn); glUniform2f(c.u("uCenterN"), cxn, cyn)
@@ -471,10 +495,13 @@ class MiniatureFilter : BaseFilterRender() {
       glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE); glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE)
     }
     ringTex = tex
+    poseMeta = if (FrameMetaBox.verifyFrames) PoseMetadata(tex.size) else null
     glGenFramebuffers(1, ringFbo, 0)
     lumaH = (lumaW * height.toFloat() / width).toInt().coerceIn(16, 64)
     initFBO(lumaW, lumaH, lf, lr, lt)
     lumaBuf = ByteBuffer.allocateDirect(lumaW * lumaH * 4).order(ByteOrder.nativeOrder())
+    lumaA = ByteArray(lumaW * lumaH)
+    lumaB = ByteArray(lumaW * lumaH)
     shownId = -1; lumaPrev = null; onsetDet.reset()
     return m
   }
@@ -483,7 +510,7 @@ class MiniatureFilter : BaseFilterRender() {
    * Slow-burst ingest: store only the images a burst can show (8 per playback second = 8/rate per source second), so the
    * 2 s cap costs <= 34 slots. Capture, gyro and depth keep running at native cadence elsewhere; this only gates the ring copy.
    */
-  private fun ingestSlow(nowNs: Long) {
+  private fun ingestSlow(nowNs: Long, source: FrameMeta?) {
     val rate = slowRate.toDouble()
     var m = model
     if (m != null && burst?.rate != rate) { freeRing(); m = null }
@@ -498,6 +525,7 @@ class MiniatureFilter : BaseFilterRender() {
     val before = m.head
     val id = m.onFrame(t)
     if (id <= before) { shownId = -1; lumaPrev = null; burst!!.abort() }
+    poseMeta?.store(id, source)
     val tex = ringTex!![(id % m.capacity).toInt()]
     glBindFramebuffer(GL_FRAMEBUFFER, ringFbo[0])
     glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, tex, 0)
@@ -505,7 +533,7 @@ class MiniatureFilter : BaseFilterRender() {
     pass(down, lf[0], lumaW, lumaH) { bindTex(down, "uTex", 0, tex); glUniform2f(down.u("uCell"), 1f / lumaW, 1f / lumaH) }
     val b = lumaBuf!!; b.clear()
     glReadPixels(0, 0, lumaW, lumaH, GL_RGBA, GL_UNSIGNED_BYTE, b)
-    val luma = ByteArray(lumaW * lumaH)
+    val luma = if (lumaPrev === lumaA) lumaB else lumaA
     for (i in luma.indices) luma[i] = (((b.get(i * 4).toInt() and 255) * 77 + (b.get(i * 4 + 1).toInt() and 255) * 150 + (b.get(i * 4 + 2).toInt() and 255) * 29) shr 8).toByte()
     val prev = lumaPrev; lumaPrev = luma
     val phoneMoving = phoneMotion() >= 0.6f // pointing the phone around: never buffer
@@ -519,7 +547,7 @@ class MiniatureFilter : BaseFilterRender() {
   }
 
   /** Copy this camera frame into its ring slot, then feed the motion detector from a tiny luma readback (every frame; sync ~4 KB). */
-  private fun ingest(nowNs: Long) {
+  private fun ingest(nowNs: Long, source: FrameMeta?) {
     val t = nowNs / 1e9
     var m = model
     if (m == null) {
@@ -529,6 +557,7 @@ class MiniatureFilter : BaseFilterRender() {
     val id = m.onFrame(t)
     if (id <= before) { shownId = -1; lumaPrev = null; onsetDet.reset() } // timestamp reset: ring + state cleared together
     m.advance(t)
+    poseMeta?.store(id, source)
     val tex = ringTex!![(id % m.capacity).toInt()]
     glBindFramebuffer(GL_FRAMEBUFFER, ringFbo[0])
     glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, tex, 0)
@@ -537,7 +566,7 @@ class MiniatureFilter : BaseFilterRender() {
     pass(down, lf[0], lumaW, lumaH) { bindTex(down, "uTex", 0, tex); glUniform2f(down.u("uCell"), 1f / lumaW, 1f / lumaH) }
     val b = lumaBuf!!; b.clear()
     glReadPixels(0, 0, lumaW, lumaH, GL_RGBA, GL_UNSIGNED_BYTE, b)
-    val luma = ByteArray(lumaW * lumaH)
+    val luma = if (lumaPrev === lumaA) lumaB else lumaA
     for (i in luma.indices) luma[i] = (((b.get(i * 4).toInt() and 255) * 77 + (b.get(i * 4 + 1).toInt() and 255) * 150 + (b.get(i * 4 + 2).toInt() and 255) * 29) shr 8).toByte()
     val prev = lumaPrev; lumaPrev = luma
     val phone = phoneMotion()
@@ -552,6 +581,7 @@ class MiniatureFilter : BaseFilterRender() {
     val tex = ringTex ?: return
     glDeleteTextures(tex.size, tex, 0); glDeleteFramebuffers(1, ringFbo, 0)
     glDeleteFramebuffers(1, lf, 0); glDeleteRenderbuffers(1, lr, 0); glDeleteTextures(1, lt, 0)
+    poseMeta = null; lumaPrev = null; lumaBuf = null
     ringTex = null; model = null; burst = null; shownId = -1; needsRender = true
   }
 
@@ -579,6 +609,9 @@ class MiniatureFilter : BaseFilterRender() {
 
   override fun release() {
     displayedBand = null
+    renderMeta = null; lastMeta = null; lastMetaNs = 0
+    updateQuality(0, false, null, false)
+    joinStatus = "awaiting frames"
     freeRing()
     stageInit?.release(); stageInit = null
     if (dGlReady) {

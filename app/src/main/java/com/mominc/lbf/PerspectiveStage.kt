@@ -207,7 +207,7 @@ class PerspectiveStage(
   }
 
   private fun passThrough(src: Int, why: String, cov: Float = 1f): Int {
-    controller.reset(); pivot.reset(); cache.clear(); coverage = cov; note = why
+    controller.reset(); pivot.reset(); cache.clear(); lastMeta = null; coverage = cov; note = why
     return src
   }
 
@@ -222,7 +222,7 @@ class PerspectiveStage(
     ladder.setCache(PerspectiveFlags.surfaceCache && cacheBroken == null)
     ladder.tick(t0, thermal)
     if (!ladder.meshOn) return tdBlind(srcTex, meta, if (thermal) "thermal" else "Q1")
-    if (meta == null || !meta.depthLive) return tdBlind(srcTex, meta, "no depth")
+    if (meta == null || !meta.tracking || !meta.depthLive || DepthStaleness.isStale(meta.depthAgeMs)) return tdBlind(srcTex, meta, "no depth")
     return try { render(srcTex, meta, t0) } catch (e: Exception) { fail(e); srcTex }
   }
 
@@ -241,7 +241,7 @@ class PerspectiveStage(
   }
 
   private fun render(src: Int, meta: FrameMeta, t0: Long): Int {
-    if (meta.sessionEpoch != epoch) { epoch = meta.sessionEpoch; controller.reset(); pivot.reset() }
+    if (meta.sessionEpoch != epoch) { epoch = meta.sessionEpoch; controller.reset(); pivot.reset(); cache.clear() }
     ensureMesh(ladder.grid)
     val sx = w.toFloat() / meta.outW; val sy = h.toFloat() / meta.outH
     k[0] = meta.fx * sx; k[1] = meta.fy * sy; k[2] = meta.cx * sx; k[3] = meta.cy * sy

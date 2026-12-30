@@ -6,6 +6,18 @@ import org.junit.Test
 import kotlin.random.Random
 
 class CadenceTest {
+  @Test fun cadenceSlotCannotBorrowAnOlderPoseAfterTextureReuse() {
+    val refs = PoseMetadata(3)
+    val a = shot(40)
+    refs.store(8,a)
+    repeat(50) { assertTrue(refs[8] === a) } // material-only rerenders
+    refs.store(11,shot(90))
+    assertTrue(refs[8] == null)
+    assertEquals(90L,refs[11]!!.timestampNs)
+    refs.store(14,null)
+    assertTrue(refs[14] == null && refs[11] == null)
+  }
+
   private val S = 1_000_000_000L
 
   /** Feed camera frames at [inFps] (+ jitter) for [seconds]; return unique images per aligned second. */

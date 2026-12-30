@@ -5,6 +5,17 @@ import org.junit.Test
 import java.io.File
 
 class SurfaceMaterialTest {
+  @Test fun materialSwitchKeepsHeldIntrinsicsAcrossLaterCameraMotion() {
+    val refs = PoseMetadata(3)
+    refs.store(0,shot(1))
+    refs.store(1,shot(2).copy(fx=1110f,cx=440f))
+    repeat(50) {
+      val surface = SurfaceMath.fromMeta(refs[0]!!,7,360,640,1.2f)!!
+      assertEquals(450f,surface.fx,1e-3f)
+      assertEquals(155f,surface.cx,1e-3f)
+    }
+  }
+
   private val dir = File("src/main/assets/shaders/material")
   private val lib get() = MaterialRegistry.parse(File(dir, "materials.json").readText()).materials
 

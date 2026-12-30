@@ -5,6 +5,37 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class DepthMathTest {
+  @Test fun missingObservationNeverAdvancesAgeAndUnknownStampIsSingleUse() {
+    val d = DepthEvidence()
+    assertTrue(d.age(1L,null,true).isNaN())
+    assertEquals(0f,d.age(2L,0L,true),0f)
+    assertTrue(d.age(3L,null,true).isNaN())
+    assertTrue(d.age(4L,-1L,true).isNaN())
+    val ms = 1_000_000L
+    assertEquals(0f,d.age(10*ms,10*ms,true),0f)
+    assertEquals(200f,d.age(210*ms,null,true),0f)
+    assertTrue(DepthStaleness.isStale(d.age(211*ms,null,true)))
+    assertTrue(d.age(212*ms,212*ms,false).isNaN())
+    assertTrue(d.age(213*ms,null,true).isNaN())
+    assertTrue(d.age(211*ms,211*ms,true).isNaN())
+    d.reset()
+    assertEquals(0f,d.age(1L,1L,true),0f)
+  }
+
+  @Test fun maskAndMedianReuseScratchAcrossChangingFocusWidths() {
+    val band = BooleanArray(768)
+    val scratch = FloatArray(768)
+    val codes = IntArray(768) { it%254 }
+    repeat(100) { i ->
+      val width = .2f + (i%7)*.09f
+      val current = FocusBand.mask(24,32,.4f,width,.24f,.56f,band)
+      assertTrue(current === band)
+      val expected = FocusBand.mask(24,32,.4f,width,.24f,.56f)
+      assertTrue(expected.contentEquals(band))
+      assertEquals(FocusTracker.medianInv(codes,expected,.15f), FocusTracker.medianInv(codes,band,.15f,scratch),0f)
+    }
+  }
+
   private val p = DepthParams()
   private val ts = (0..1200 step 10).map { it.toFloat() }
 

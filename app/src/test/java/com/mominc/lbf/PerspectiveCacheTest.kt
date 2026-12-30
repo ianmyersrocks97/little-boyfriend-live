@@ -7,6 +7,18 @@ import org.junit.Test
 import java.io.File
 
 class PerspectiveCacheTest {
+  @Test fun cacheDropsTheLastPoseOnSourceSilence() {
+    val frames = FrameMetadataRing()
+    val c = SurfaceCache()
+    assertTrue(frames.prepare(shot(1),0,true))
+    val m = frames.consume(1,0)!!
+    assertTrue(c.beginFrame(m.sessionEpoch,m.tracking))
+    ins(c,0,pose(),m.depthTimestampNs)
+    assertEquals(1,c.count)
+    assertFalse(c.beginFrame(m.sessionEpoch,frames.current(m,500_000_000) != null))
+    assertEquals(0,c.count)
+  }
+
   private val MS = 1_000_000L
   private fun pose(yawDeg: Float = 0f, x: Float = 0f, y: Float = 0f, z: Float = 0f) = PerspPose.yawPose(Math.toRadians(yawDeg.toDouble()).toFloat(), x, y, z)
   private fun ins(c: SurfaceCache, t: Long, m: FloatArray, ts: Long) = c.insert(t * MS, m, ts, 100f, 100f, 72f, 128f)

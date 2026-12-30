@@ -5,6 +5,19 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class PerspectiveControlTest {
+  @Test fun invalidCaptureStopsQualityEvenDuringAValidLookingHold() {
+    val q = QualityController()
+    val frames = FrameMetadataRing()
+    for (i in 1L..32L) {
+      val now = i * 100_000_000
+      assertTrue(frames.prepare(shot(i),now,true))
+      q.update(now / 1_000_000,true,true,frames.consume(i,now) != null,0)
+    }
+    assertEquals(Quality.Q1,q.tier)
+    assertTrue(!frames.prepare(shot(33,age=201f),3_300_000_000L,true))
+    assertEquals(Quality.Q0,q.update(3300,true,true,frames.consume(33,3_300_000_000L) != null,0))
+  }
+
   /** coverage(lift) from a function; central hole controllable. */
   private class Probe(val cov: (Float) -> Float) : CoverageProbe {
     var central = true

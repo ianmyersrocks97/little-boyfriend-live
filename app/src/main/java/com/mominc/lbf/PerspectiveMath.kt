@@ -131,8 +131,9 @@ class QualityController(private val upHoldMs: Long = UP_HOLD_MS) {
 
 /** Focal-band membership on a coarse grid, mirroring COMPOSITE_FRAG's band maths (uv.y = 0 at the TOP; grid row 0 = GL bottom). */
 object FocusBand {
-  fun mask(gw: Int, gh: Int, focusY: Float, width: Float, angleRad: Float, aspect: Float): BooleanArray {
-    val out = BooleanArray(gw * gh)
+  fun mask(gw: Int, gh: Int, focusY: Float, width: Float, angleRad: Float, aspect: Float,
+           out: BooleanArray = BooleanArray(gw * gh)): BooleanArray {
+    require(out.size == gw * gh)
     for (j in 0 until gh) for (i in 0 until gw) {
       val ux = (i + 0.5f) / gw; val uy = 1f - (j + 0.5f) / gh
       val px = (ux - 0.5f) * aspect; val py = uy - focusY
@@ -146,11 +147,13 @@ object FocusBand {
 /** Robust focus depth: median inverse depth (1/m) of valid codes inside the band, then a ~200 ms smoothing; holds briefly through gaps. */
 class FocusTracker(private val tauMs: Float = 200f, private val holdMs: Long = 1000L) {
   var invFocus = Float.NaN; private set
+  private var scratch = FloatArray(0)
   private var lastGoodMs = 0L
   private var lastMs = -1L
 
   fun update(nowMs: Long, codes: IntArray, selected: BooleanArray, minValidFrac: Float = 0.15f): Float {
-    val m = medianInv(codes, selected, minValidFrac)
+    if (scratch.size < codes.size) scratch = FloatArray(codes.size)
+    val m = medianInv(codes, selected, minValidFrac, scratch)
     val dt = if (lastMs < 0) 0f else (nowMs - lastMs).toFloat()
     lastMs = nowMs
     if (!m.isNaN()) {
@@ -163,17 +166,18 @@ class FocusTracker(private val tauMs: Float = 200f, private val holdMs: Long = 1
   fun reset() { invFocus = Float.NaN; lastMs = -1L }
 
   companion object {
-    fun medianInv(codes: IntArray, selected: BooleanArray, minValidFrac: Float): Float {
-      val v = ArrayList<Float>()
+    fun medianInv(codes: IntArray, selected: BooleanArray, minValidFrac: Float,
+                  scratch: FloatArray = FloatArray(codes.size)): Float {
+      var count = 0
       var sel = 0
       for (i in codes.indices) if (selected[i]) {
         sel++
         val z = DepthCodec.decode(codes[i])
-        if (!z.isNaN()) v.add(1f / z)
+        if (!z.isNaN()) scratch[count++] = 1f / z
       }
-      if (sel == 0 || v.size < 4 || v.size < sel * minValidFrac) return Float.NaN
-      v.sort()
-      return v[v.size / 2]
+      if (sel == 0 || count < 4 || count < sel * minValidFrac) return Float.NaN
+      java.util.Arrays.sort(scratch, 0, count)
+      return scratch[count / 2]
     }
   }
 }
