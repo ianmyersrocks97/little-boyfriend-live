@@ -40,6 +40,24 @@ class ReleaseUpdaterTest {
     assertNull(ReleaseLogic.select("garbage".toByteArray(), PKG, 1, 34))
   }
 
+  @Test fun publicChannelKeepsUniversalIdentityAndSigner() {
+    assertEquals("https://mominc.online/apps/releases.json", ReleaseLogic.MANIFEST_URL)
+    assertEquals(ReleaseLogic.MANIFEST_URL + ".sig", ReleaseLogic.SIG_URL)
+    val universal = entry(code = 18, minSdk = 29)
+      .replace("a.apk", "littleboyfriend-universal.apk")
+      .replace("signerSha256\":\"$H", "signerSha256\":\"" + "B".repeat(64))
+    val malformed = entry(code = 19).replace("signerSha256\":\"$H", "signerSha256\":\"short")
+    val feed = manifest(entry(code = 17), universal, malformed, entry(pkg = "$PKG.test", code = 20))
+    for (sdk in listOf(29, 35, 37)) {
+      val selected = requireNotNull(ReleaseLogic.select(feed, PKG, 17, sdk))
+      assertEquals("https://mominc.online/littleboyfriend-universal.apk", selected.url)
+      assertEquals("b".repeat(64), selected.signerSha256)
+      assertEquals(18L, selected.versionCode)
+      assertNull(ReleaseLogic.select(feed, PKG, selected.versionCode, sdk))
+    }
+    assertNull(ReleaseLogic.select(feed, PKG, 17, 28))
+  }
+
   @Test fun shaAndSizeMismatchRejects() {
     val f = File.createTempFile("upd", ".apk").apply { writeBytes("hello".toByteArray()); deleteOnExit() }
     val good = ReleaseLogic.Entry(17, "0.17.0", "https://x", ReleaseLogic.sha256("hello".toByteArray()), H, 5, "")

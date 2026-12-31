@@ -29,6 +29,10 @@ androidComponents {
   onVariants { v -> v.instrumentation.transformClassesWith(NoLogFactory::class.java, InstrumentationScope.ALL) {} }
 }
 
+// Site distribution and the updater always use the universal artifact.
+// Opt-in only for local inspection with -PverifyLiveArm64=true assembleArm64Candidate.
+val verifyArm64 = providers.gradleProperty("verifyLiveArm64").orNull == "true"
+val universalAbis = listOf("arm64-v8a", "x86_64")
 android {
   namespace = "com.mominc.lbf"
   compileSdk = 37
@@ -39,7 +43,8 @@ android {
     targetSdk = 37
     versionCode = 17
     versionName = "0.16.0"
-    ndk { abiFilters += listOf("arm64-v8a", "x86_64") } // Pixel + emulator
+    // ABI filters merge across scopes. Avoid inheriting x86_64 in the local candidate.
+    if (!verifyArm64) ndk { abiFilters += universalAbis }
   }
   externalNativeBuild { cmake { path = file("src/main/cpp/CMakeLists.txt"); version = "3.31.6" } }
   buildTypes {
@@ -48,6 +53,18 @@ android {
       isMinifyEnabled = true
       proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
       // Release signing: see docs/BUILD.md (keystore lives outside the repo).
+    }
+    if (verifyArm64) {
+      getByName("debug").ndk { abiFilters += universalAbis }
+      getByName("release").ndk { abiFilters += universalAbis }
+      create("arm64Candidate") {
+        initWith(getByName("release"))
+        matchingFallbacks += "release"
+        ndk {
+          abiFilters.clear()
+          abiFilters += "arm64-v8a"
+        }
+      }
     }
   }
   compileOptions {
